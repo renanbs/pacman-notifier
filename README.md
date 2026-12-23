@@ -98,6 +98,9 @@ Autostart uses the standard XDG entry
 cargo test
 ```
 
+The settings window is built with [Rune](https://github.com/anomalyco/rune), pinned
+to a `dev` revision in `Cargo.toml`.
+
 ## License
 
 MIT

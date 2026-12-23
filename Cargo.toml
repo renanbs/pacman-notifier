@@ -7,7 +7,7 @@ repository = "https://github.com/renanbs/pacman-notifier"
 license = "MIT"
 
 [dependencies]
-eframe = "0.38.1"
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
 ksni = "0.3.9"
 notify-rust = "4.19.1"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "sync"] }
