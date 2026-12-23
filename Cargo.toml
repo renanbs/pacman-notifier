@@ -1,6 +1,6 @@
 [package]
 name = "pacman-notifier"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Notificador de atualizações do pacman na bandeja do sistema"
 repository = "https://github.com/renanbs/pacman-notifier"

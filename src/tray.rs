@@ -8,6 +8,7 @@ use crate::config::Config;
 #[derive(Debug)]
 pub enum Command {
     CheckNow,
+    UpdateNow,
     Settings,
     About,
     Quit,
@@ -150,6 +151,17 @@ impl ksni::Tray for Tray {
         }
 
         items.push(ksni::MenuItem::Separator);
+        items.push(
+            StandardItem {
+                label: "Update now".to_string(),
+                icon_name: "system-software-update".to_string(),
+                activate: Box::new(|this: &mut Self| {
+                    let _ = this.cmd_tx.send(Command::UpdateNow);
+                }),
+                ..Default::default()
+            }
+            .into(),
+        );
         items.push(
             StandardItem {
                 label: "Check now".to_string(),
