@@ -33,7 +33,8 @@ enum Action {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = parse_args()?;
     if options.settings {
-        return ui::run_settings().map_err(Into::into);
+        ui::run_settings();
+        return Ok(());
     }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -48,7 +49,11 @@ fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
     while i < args.len() {
         match args[i].as_str() {
             "--once" => options.once = true,
-            "--settings" => options.settings = true,
+            "--settings" => {
+                // everything after it belongs to Rune (e.g. --snap for headless renders)
+                options.settings = true;
+                return Ok(options);
+            }
             "--interval" => {
                 i += 1;
                 let secs: u64 = args
