@@ -17,7 +17,7 @@ pub fn is_enabled() -> bool {
 /// Creates or removes the autostart entry.
 pub fn set_enabled(enabled: bool) -> io::Result<()> {
     let path = desktop_path().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::NotFound, "diretório de configuração não encontrado")
+        io::Error::new(io::ErrorKind::NotFound, "config directory not found")
     })?;
     if enabled {
         write_entry(&path, &std::env::current_exe()?)
@@ -36,9 +36,9 @@ fn write_entry(path: &Path, exe: &Path) -> io::Result<()> {
             "[Desktop Entry]\n\
              Type=Application\n\
              Name=Pacman Notifier\n\
-             Comment=Notificador de atualizações do pacman\n\
+             Comment=Pacman update notifier for the system tray\n\
              Exec={}\n\
-             Icon=pacman\n\
+             Icon=pacman-notifier\n\
              Terminal=false\n\
              X-GNOME-Autostart-enabled=true\n",
             quote_exec(&exe.to_string_lossy())

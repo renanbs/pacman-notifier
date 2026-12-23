@@ -5,24 +5,39 @@ Pacman update notifier for Arch Linux that lives in the system tray
 MATE and bars such as Waybar on Hyprland/Sway.
 
 <p align="center">
-  <img src="assets/pacman-updates.png" width="96" alt="Red Pac-Man with an open mouth: updates available">
-  <img src="assets/pacman-ok.png" width="96" alt="Green Pac-Man with a closed mouth: up to date">
+  <img src="assets/pacman-updates.png" width="96" alt="Red Pac-Man with a wide-open mouth: updates available">
+  <img src="assets/pacman-ok.png" width="96" alt="Green Pac-Man with a nearly closed mouth: up to date">
 </p>
 
 ## Features
 
-- Checks for updates with `checkupdates` (without holding the pacman lock),
-  falling back to `pacman -Qu`.
-- Pac-Man tray icon: red with an open mouth when updates are pending, green with
-  a closed mouth when up to date. The state is also distinguishable by shape,
-  not only by color.
-- The icon chomps while a check is running.
-- Tray menu: package list, check now, settings (notifications, package list,
-  check interval) and about.
-- Settings window with an autostart toggle.
-- Desktop notification when the set of updates changes (also works without a
-  tray, e.g. plain GNOME).
-- Periodic checks (default: every hour), configurable.
+- **Tray icon with clear states.** Red Pac-Man with a wide-open mouth when
+  updates are pending, green with a nearly closed mouth when up to date. The
+  state is readable by shape, not only by color. The icon chomps while a check
+  is running.
+- **Safe update checks.** Uses `checkupdates` (from `pacman-contrib`) so the
+  pacman lock is not held, falling back to `pacman -Qu` when it is not
+  installed.
+- **Tray menu.** Package list (with a configurable limit), "Check now",
+  "Settings…", "About" and "Quit".
+- **Settings window.** Check interval (presets or custom seconds), desktop
+  notifications, package list toggle, max packages shown in the menu, ignored
+  packages, optional AUR checking (`paru`/`yay`), and autostart.
+- **About window.** App icon, version and a clickable GitHub link.
+- **Desktop notifications.** Sent when the set of pending updates changes (also
+  works without a tray, e.g. plain GNOME).
+- **Autostart.** Standard XDG autostart entry, toggled from settings.
+
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshot-settings.png" width="430" alt="Settings window">
+  <img src="assets/screenshot-about.png" width="360" alt="About window">
+</p>
+
+- **Settings:** configure check interval, notifications, menu/package options,
+  ignored packages, AUR checks and autostart. "Save" applies immediately.
+- **About:** quick app info with the version and the project link.
 
 ## Compatibility
 
@@ -41,7 +56,6 @@ The protocol used is StatusNotifierItem, so any SNI host works.
 
 - Arch Linux (or a derivative) with `pacman`
 - `pacman-contrib` for `checkupdates` (recommended)
-- `kdialog` (KDE) or `zenity` (other desktops) for the about dialog
 
 ## Installation
 
@@ -62,15 +76,19 @@ cd packaging/aur
 makepkg -si
 ```
 
+The package installs the binary, hicolor app icons and a desktop entry
+(`pacman-notifier.desktop`).
+
 ## Usage
 
 ```
-pacman-notifier [--once] [--interval SECONDS] [--settings]
+pacman-notifier [--once] [--interval SECONDS] [--settings] [--about]
 ```
 
 - `--once`: check once, print the result and exit.
 - `--interval SECONDS`: interval between checks (overrides the config file).
 - `--settings`: open the settings window.
+- `--about`: open the about window.
 
 ## Configuration
 
@@ -86,8 +104,7 @@ ignored = "linux, firefox"  # packages that do not count as updates
 aur = false                # include AUR updates (paru/yay)
 ```
 
-Everything is also editable from the tray menu and the settings window, applied
-immediately.
+Everything is also editable from the settings window, applied immediately.
 
 Autostart uses the standard XDG entry
 `~/.config/autostart/pacman-notifier.desktop`, toggled from the settings window.
@@ -98,8 +115,13 @@ Autostart uses the standard XDG entry
 cargo test
 ```
 
-The settings window is built with [Rune](https://github.com/anomalyco/rune), pinned
-to a `dev` revision in `Cargo.toml`.
+The settings and about windows are built with
+[Rune](https://github.com/anomalyco/rune), pinned to a `dev` revision in
+`Cargo.toml`.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

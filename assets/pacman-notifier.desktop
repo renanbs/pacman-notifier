@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pacman Notifier
+Comment=Pacman update notifier for the system tray
+Exec=/usr/bin/pacman-notifier
+Icon=pacman-notifier
+Terminal=false
+Categories=Utility;System;
+StartupNotify=false

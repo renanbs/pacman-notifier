@@ -1,7 +1,6 @@
 mod autostart;
 mod checker;
 mod config;
-mod dialogs;
 mod icon;
 mod tray;
 mod ui;
@@ -21,6 +20,7 @@ struct Options {
     once: bool,
     interval_override: Option<Duration>,
     settings: bool,
+    about: bool,
 }
 
 enum Action {
@@ -36,6 +36,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui::run_settings();
         return Ok(());
     }
+    if options.about {
+        ui::run_about();
+        return Ok(());
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
@@ -43,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
-    let mut options = Options { once: false, interval_override: None, settings: false };
+    let mut options = Options { once: false, interval_override: None, settings: false, about: false };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
@@ -52,6 +56,11 @@ fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
             "--settings" => {
                 // everything after it belongs to Rune (e.g. --snap for headless renders)
                 options.settings = true;
+                return Ok(options);
+            }
+            "--about" => {
+                // everything after it belongs to Rune (e.g. --snap for headless renders)
+                options.about = true;
                 return Ok(options);
             }
             "--interval" => {
@@ -67,10 +76,11 @@ fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
             }
             "--help" | "-h" => {
                 println!(
-                    "pacman-notifier [--once] [--interval SECONDS] [--settings]\n\n  \
+                    "pacman-notifier [--once] [--interval SECONDS] [--settings] [--about]\n\n  \
                      --once              check once, print the result and exit\n  \
                      --interval SECONDS  interval between checks (overrides config.toml)\n  \
-                     --settings          open the settings window"
+                     --settings          open the settings window\n  \
+                     --about             open the about window"
                 );
                 std::process::exit(0);
             }
@@ -136,7 +146,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         match action {
             Action::Quit => break,
             Action::Settings => {
-                open_settings_window().await;
+                open_window("--settings", "settings").await;
                 let new_config = Config::load();
                 if new_config.interval_secs != config.interval_secs {
                     interval = Duration::from_secs(new_config.interval_secs);
@@ -151,7 +161,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             Action::About => {
-                let _ = tokio::task::spawn_blocking(dialogs::show_about).await;
+                open_window("--about", "about").await;
                 continue;
             }
             Action::Check => {}
@@ -205,22 +215,22 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Runs the settings window as a child process: the GUI event loop must not
-/// share the main thread with the async runtime.
-async fn open_settings_window() {
+/// Runs a GUI window as a child process: the GUI event loop must not share the
+/// main thread with the async runtime.
+async fn open_window(flag: &'static str, name: &'static str) {
     let Ok(exe) = std::env::current_exe() else {
-        eprintln!("could not locate the executable to open settings");
+        eprintln!("could not locate the executable to open {name}");
         return;
     };
     let status = tokio::task::spawn_blocking(move || {
-        std::process::Command::new(exe).arg("--settings").status()
+        std::process::Command::new(exe).arg(flag).status()
     })
     .await;
     match status {
         Ok(Ok(status)) if status.success() => {}
-        Ok(Ok(status)) => eprintln!("settings window exited with {status}"),
-        Ok(Err(e)) => eprintln!("failed to open the settings window: {e}"),
-        Err(e) => eprintln!("failed to open the settings window: {e}"),
+        Ok(Ok(status)) => eprintln!("{name} window exited with {status}"),
+        Ok(Err(e)) => eprintln!("failed to open the {name} window: {e}"),
+        Err(e) => eprintln!("failed to open the {name} window: {e}"),
     }
 }
 
