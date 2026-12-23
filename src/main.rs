@@ -1,8 +1,10 @@
+mod autostart;
 mod checker;
 mod config;
+mod dialogs;
 mod icon;
-mod settings;
 mod tray;
+mod ui;
 
 use std::time::{Duration, Instant};
 
@@ -15,25 +17,39 @@ use crate::tray::{Command, Tray};
 
 const ANIMATION_FRAME: Duration = Duration::from_millis(120);
 
+struct Options {
+    once: bool,
+    interval_override: Option<Duration>,
+    settings: bool,
+}
+
 enum Action {
     Check,
-    Settings(u64),
+    Settings,
     Config(Config),
     About,
     Quit,
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut config = Config::load();
-    let mut interval = Duration::from_secs(config.interval_secs);
-    let mut once = false;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = parse_args()?;
+    if options.settings {
+        return ui::run_settings().map_err(Into::into);
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(daemon(options))
+}
 
+fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
+    let mut options = Options { once: false, interval_override: None, settings: false };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--once" => once = true,
+            "--once" => options.once = true,
+            "--settings" => options.settings = true,
             "--interval" => {
                 i += 1;
                 let secs: u64 = args
@@ -43,23 +59,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if secs == 0 {
                     return Err("--interval deve ser maior que zero".into());
                 }
-                interval = Duration::from_secs(secs);
+                options.interval_override = Some(Duration::from_secs(secs));
             }
             "--help" | "-h" => {
                 println!(
-                    "pacman-notifier [--once] [--interval SEGUNDOS]\n\n  \
+                    "pacman-notifier [--once] [--interval SEGUNDOS] [--settings]\n\n  \
                      --once              verifica uma vez, imprime o resultado e sai\n  \
-                     --interval SEGUNDOS intervalo entre verificações (padrão: 3600 ou\n  \
-                     \x20                   interval_secs do config.toml)"
+                     --interval SEGUNDOS intervalo entre verificações (sobrepõe o config.toml)\n  \
+                     --settings          abre a tela de configuração"
                 );
-                return Ok(());
+                std::process::exit(0);
             }
             other => return Err(format!("argumento desconhecido: {other}").into()),
         }
         i += 1;
     }
+    Ok(options)
+}
 
-    if once {
+async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = Config::load();
+    let mut interval = Duration::from_secs(config.interval_secs);
+    if let Some(override_interval) = options.interval_override {
+        interval = override_interval;
+    }
+
+    if options.once {
         let updates = checker::check_updates()?;
         for u in &updates {
             println!("{}", u.label());
@@ -96,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = ticker.tick() => Action::Check,
             cmd = cmd_rx.recv() => match cmd {
                 Some(Command::CheckNow) => Action::Check,
-                Some(Command::Settings) => Action::Settings(interval.as_secs()),
+                Some(Command::Settings) => Action::Settings,
                 Some(Command::Config(new)) => Action::Config(new),
                 Some(Command::About) => Action::About,
                 Some(Command::Quit) | None => Action::Quit,
@@ -104,22 +129,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         match action {
             Action::Quit => break,
-            Action::Settings(current) => {
-                let new = tokio::task::spawn_blocking(move || settings::ask_interval(current))
-                    .await
-                    .ok()
-                    .flatten();
-                if let Some(secs) = new {
-                    config.interval_secs = secs;
-                    if let Err(e) = config.save() {
-                        eprintln!("não foi possível salvar a configuração: {e}");
-                    }
-                    interval = Duration::from_secs(secs);
+            Action::Settings => {
+                open_settings_window().await;
+                let new_config = Config::load();
+                if new_config.interval_secs != config.interval_secs {
+                    interval = Duration::from_secs(new_config.interval_secs);
                     ticker = tokio::time::interval(interval);
                     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                    if let Some(handle) = &handle {
-                        handle.update(|tray| tray.config.interval_secs = secs).await;
-                    }
+                }
+                config = new_config;
+                if let Some(handle) = &handle {
+                    let config = config.clone();
+                    handle.update(move |tray| tray.config = config).await;
                 }
                 continue;
             }
@@ -131,7 +152,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             Action::About => {
-                let _ = tokio::task::spawn_blocking(settings::show_about).await;
+                let _ = tokio::task::spawn_blocking(dialogs::show_about).await;
                 continue;
             }
             Action::Check => {}
@@ -180,6 +201,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         handle.shutdown().await;
     }
     Ok(())
+}
+
+/// Runs the settings window as a child process: the GUI event loop must not
+/// share the main thread with the async runtime.
+async fn open_settings_window() {
+    let Ok(exe) = std::env::current_exe() else {
+        eprintln!("não foi possível localizar o executável para abrir a configuração");
+        return;
+    };
+    let status = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(exe).arg("--settings").status()
+    })
+    .await;
+    match status {
+        Ok(Ok(status)) if status.success() => {}
+        Ok(Ok(status)) => eprintln!("tela de configuração saiu com {status}"),
+        Ok(Err(e)) => eprintln!("falha ao abrir a tela de configuração: {e}"),
+        Err(e) => eprintln!("falha ao abrir a tela de configuração: {e}"),
+    }
 }
 
 async fn set_checking(handle: &Option<ksni::Handle<Tray>>, checking: bool) {

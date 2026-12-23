@@ -1,77 +1,100 @@
 # Pacman Notifier
 
-Notificador de atualizações do pacman para Arch Linux que fica na bandeja do sistema
-(StatusNotifierItem sobre D-Bus), com suporte a KDE, GNOME, Cinnamon, XFCE, LXQt, MATE
-e barras como a do Hyprland/Sway.
+Pacman update notifier for Arch Linux that lives in the system tray
+(StatusNotifierItem over D-Bus), supporting KDE, GNOME, Cinnamon, XFCE, LXQt,
+MATE and bars such as Waybar on Hyprland/Sway.
 
 <p align="center">
-  <img src="assets/pacman-updates.png" width="96" alt="Pac-Man vermelho de boca aberta: há atualizações">
-  <img src="assets/pacman-ok.png" width="96" alt="Pac-Man verde de boca fechada: sistema atualizado">
+  <img src="assets/pacman-updates.png" width="96" alt="Red Pac-Man with an open mouth: updates available">
+  <img src="assets/pacman-ok.png" width="96" alt="Green Pac-Man with a closed mouth: up to date">
 </p>
 
-## Funcionalidades
+## Features
 
-- Verifica atualizações com `checkupdates` (sem segurar o lock do pacman), com fallback
-  para `pacman -Qu`.
-- Ícone Pac-Man na bandeja: vermelho com a boca aberta quando há atualizações, verde com
-  a boca fechada quando está tudo em dia. O estado também é distinguível pela forma, não
-  só pela cor.
-- O ícone mastiga enquanto uma verificação está em andamento.
-- Menu na bandeja: lista de pacotes, verificar agora, configurações (notificações, lista
-  de pacotes, intervalo) e sobre.
-- Notificação desktop quando o conjunto de atualizações muda (funciona também sem
-  bandeja, ex.: GNOME puro).
-- Verificação periódica (padrão: 1 hora), configurável.
+- Checks for updates with `checkupdates` (without holding the pacman lock),
+  falling back to `pacman -Qu`.
+- Pac-Man tray icon: red with an open mouth when updates are pending, green with
+  a closed mouth when up to date. The state is also distinguishable by shape,
+  not only by color.
+- The icon chomps while a check is running.
+- Tray menu: package list, check now, settings (notifications, package list,
+  check interval) and about.
+- Settings window with an autostart toggle.
+- Desktop notification when the set of updates changes (also works without a
+  tray, e.g. plain GNOME).
+- Periodic checks (default: every hour), configurable.
 
-## Compatibilidade
+## Compatibility
 
-| Ambiente | Bandeja |
+| Environment | Tray |
 |---|---|
-| KDE Plasma | SNI nativo |
-| GNOME | requer a extensão AppIndicator (senão: notificações) |
+| KDE Plasma | native SNI |
+| GNOME | requires the AppIndicator extension (otherwise: notifications) |
 | Cinnamon | SNI |
 | XFCE (4.16+) | SNI |
 | LXQt / MATE | SNI |
-| Hyprland / Sway / i3 | via barra com tray SNI (ex.: Waybar) |
+| Hyprland / Sway / i3 | through a bar with an SNI tray (e.g. Waybar) |
 
-O protocolo usado é o StatusNotifierItem, então qualquer host SNI funciona.
+The protocol used is StatusNotifierItem, so any SNI host works.
 
-## Requisitos
+## Requirements
 
-- Arch Linux (ou derivado) com `pacman`
-- `pacman-contrib` para o `checkupdates` (recomendado)
-- `kdialog` (KDE) ou `zenity` (demais DEs) para os diálogos de configuração e sobre
+- Arch Linux (or a derivative) with `pacman`
+- `pacman-contrib` for `checkupdates` (recommended)
+- `kdialog` (KDE) or `zenity` (other desktops) for the about dialog
 
-## Compilando
+## Installation
+
+### From source
 
 ```sh
 cargo build --release
 ./target/release/pacman-notifier
 ```
 
-## Uso
+### Local package (Arch)
+
+There is no AUR package; a PKGBUILD is kept in `packaging/aur` for local
+installs:
+
+```sh
+cd packaging/aur
+makepkg -si
+```
+
+## Usage
 
 ```
-pacman-notifier [--once] [--interval SEGUNDOS]
+pacman-notifier [--once] [--interval SECONDS] [--settings]
 ```
 
-- `--once`: verifica uma vez, imprime o resultado e sai.
-- `--interval SEGUNDOS`: intervalo entre verificações (sobrepõe a configuração).
+- `--once`: check once, print the result and exit.
+- `--interval SECONDS`: interval between checks (overrides the config file).
+- `--settings`: open the settings window.
 
-## Configuração
+## Configuration
 
-`~/.config/pacman-notifier/config.toml` (ou `$XDG_CONFIG_HOME/pacman-notifier/config.toml`):
+`~/.config/pacman-notifier/config.toml` (or
+`$XDG_CONFIG_HOME/pacman-notifier/config.toml`):
 
 ```toml
-interval_secs = 3600       # mínimo 60
-notify = true             # notificações desktop
-show_package_list = true  # submenu com os pacotes
+interval_secs = 3600       # minimum 60
+notify = true             # desktop notifications
+show_package_list = true  # package submenu
 ```
 
-Também editável pelo menu da bandeja, com aplicação imediata.
+Everything is also editable from the tray menu and the settings window, applied
+immediately.
 
-## Desenvolvimento
+Autostart uses the standard XDG entry
+`~/.config/autostart/pacman-notifier.desktop`, toggled from the settings window.
+
+## Development
 
 ```sh
 cargo test
 ```
+
+## License
+
+MIT
