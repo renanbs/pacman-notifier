@@ -9,6 +9,6 @@ pkgbase = pacman-notifier
 	makedepends = cargo
 	depends = gcc-libs
 	source = pacman-notifier-0.3.0.tar.gz::https://github.com/renanbs/pacman-notifier/archive/v0.3.0.tar.gz
-	sha256sums = SKIP
+	sha256sums = d1cf7f4ae82921eb9d47bdb8eedf8dba9db2a86d6dc89f00254c97b65f404fba
 
 pkgname = pacman-notifier
