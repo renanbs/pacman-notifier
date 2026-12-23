@@ -9,7 +9,6 @@ use crate::config::Config;
 pub enum Command {
     CheckNow,
     Settings,
-    Config(Config),
     About,
     Quit,
 }
@@ -28,15 +27,6 @@ fn escape_mnemonic(s: &str) -> String {
     s.replace('_', "__")
 }
 
-fn humanize_interval(secs: u64) -> String {
-    if secs % 3600 == 0 {
-        format!("{} h", secs / 3600)
-    } else if secs % 60 == 0 {
-        format!("{} min", secs / 60)
-    } else {
-        format!("{secs} s")
-    }
-}
 
 fn ago(t: Instant) -> String {
     let secs = t.elapsed().as_secs();
@@ -149,42 +139,12 @@ impl ksni::Tray for Tray {
             .into(),
         );
         items.push(
-            SubMenu {
-                label: "Configurações".to_string(),
-                submenu: vec![
-                    CheckmarkItem {
-                        label: "Notificar atualizações".to_string(),
-                        checked: self.config.notify,
-                        activate: Box::new(|this: &mut Self| {
-                            this.config.notify = !this.config.notify;
-                            let _ = this.cmd_tx.send(Command::Config(this.config.clone()));
-                        }),
-                        ..Default::default()
-                    }
-                    .into(),
-                    CheckmarkItem {
-                        label: "Mostrar lista de pacotes".to_string(),
-                        checked: self.config.show_package_list,
-                        activate: Box::new(|this: &mut Self| {
-                            this.config.show_package_list = !this.config.show_package_list;
-                            let _ = this.cmd_tx.send(Command::Config(this.config.clone()));
-                        }),
-                        ..Default::default()
-                    }
-                    .into(),
-                    StandardItem {
-                        label: format!(
-                            "Intervalo de verificação ({}):…",
-                            humanize_interval(self.config.interval_secs)
-                        ),
-                        icon_name: "preferences-system-time".to_string(),
-                        activate: Box::new(|this: &mut Self| {
-                            let _ = this.cmd_tx.send(Command::Settings);
-                        }),
-                        ..Default::default()
-                    }
-                    .into(),
-                ],
+            StandardItem {
+                label: "Configurações…".to_string(),
+                icon_name: "preferences-system".to_string(),
+                activate: Box::new(|this: &mut Self| {
+                    let _ = this.cmd_tx.send(Command::Settings);
+                }),
                 ..Default::default()
             }
             .into(),
@@ -226,11 +186,5 @@ mod tests {
         assert_eq!(escape_mnemonic("sem underscore"), "sem underscore");
     }
 
-    #[test]
-    fn interval_is_humanized() {
-        assert_eq!(humanize_interval(3600), "1 h");
-        assert_eq!(humanize_interval(7200), "2 h");
-        assert_eq!(humanize_interval(90), "90 s");
-        assert_eq!(humanize_interval(120), "2 min");
-    }
+
 }

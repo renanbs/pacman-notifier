@@ -26,7 +26,6 @@ struct Options {
 enum Action {
     Check,
     Settings,
-    Config(Config),
     About,
     Quit,
 }
@@ -122,7 +121,6 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             cmd = cmd_rx.recv() => match cmd {
                 Some(Command::CheckNow) => Action::Check,
                 Some(Command::Settings) => Action::Settings,
-                Some(Command::Config(new)) => Action::Config(new),
                 Some(Command::About) => Action::About,
                 Some(Command::Quit) | None => Action::Quit,
             },
@@ -141,13 +139,6 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(handle) = &handle {
                     let config = config.clone();
                     handle.update(move |tray| tray.config = config).await;
-                }
-                continue;
-            }
-            Action::Config(new) => {
-                config = new;
-                if let Err(e) = config.save() {
-                    eprintln!("não foi possível salvar a configuração: {e}");
                 }
                 continue;
             }
