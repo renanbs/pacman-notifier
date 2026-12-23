@@ -7,6 +7,21 @@ static CHECK: Icon = Icon {
     body: r#"<path d="M6.6 11.7 3.3 8.4l1.2-1.2 2.1 2.1 4.4-4.4 1.2 1.2z" fill="currentColor"/>"#,
 };
 
+static APP_ICON: Icon = Icon {
+    name: "pacman-notifier",
+    view: 16.0,
+    body: r#"<path fill-rule="evenodd" d="M8 8 L14.06 4.5 A7 7 0 1 0 14.06 11.5 Z M9.9 5.2A0.9 0.9 0 1 0 8.1 5.2A0.9 0.9 0 1 0 9.9 5.2Z" fill="currentColor"/><circle cx="13.2" cy="8" r="0.75" fill="currentColor"/><circle cx="14.9" cy="8" r="0.5" fill="currentColor" opacity="0.55"/>"#,
+};
+
+fn srgb(c: u8) -> f32 {
+    let c = c as f32 / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn color_srgb(r: u8, g: u8, b: u8) -> Color {
+    Color { r: srgb(r), g: srgb(g), b: srgb(b), a: 1.0 }
+}
+
 use crate::autostart;
 use crate::config::{Config, MIN_INTERVAL_SECS, parse_ignored};
 
@@ -18,6 +33,7 @@ struct SettingsState {
     autostart: bool,
     interval: TextEdit,
     ignored: TextEdit,
+    max_packages: TextEdit,
 }
 
 impl SettingsState {
@@ -25,17 +41,22 @@ impl SettingsState {
         let config = Config::load();
         let interval = TextEdit::new(config.interval_secs.to_string());
         let ignored = TextEdit::new(config.ignored.join(", "));
+        let max_packages = TextEdit::new(config.max_packages_in_menu.to_string());
         Self {
             config,
             autostart: autostart::is_enabled(),
             interval,
             ignored,
+            max_packages,
         }
     }
 
     fn save(&mut self) {
         if let Ok(secs) = self.interval.text.trim().parse::<u64>() {
             self.config.interval_secs = secs.max(MIN_INTERVAL_SECS);
+        }
+        if let Ok(max) = self.max_packages.text.trim().parse::<usize>() {
+            self.config.max_packages_in_menu = max;
         }
         self.config.ignored = parse_ignored(&self.ignored.text);
         let _ = self.config.save();
@@ -46,14 +67,22 @@ impl SettingsState {
 /// Opens the settings window. Changes are saved when the user clicks "Save".
 pub fn run_settings() {
     rune::run(AppSpec::<SettingsState> {
-        ..AppSpec::new("Pacman Notifier", (480.0, 520.0), SettingsState::new, view)
+        ..AppSpec::new("Pacman Notifier", (480.0, 560.0), SettingsState::new, view)
     });
 }
 
-fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
+/// Opens the About window.
+pub fn run_about() {
+    rune::run(AppSpec::<()> {
+        ..AppSpec::new("About Pacman Notifier", (420.0, 220.0), || (), about_view)
+    });
+}
+
+fn about_view(_s: &(), cx: &mut Cx<()>) -> El {
     let dark = cx.system_dark();
     let t = tok::theme(dark);
     let accent = tok::accent(0, dark);
+    let brand = color_srgb(0xd3, 0x2f, 0x2f);
 
     col()
         .key("root")
@@ -62,7 +91,77 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
         .padding(24.0)
         .gap(14.0)
         .fill(t.bg)
-        .child(header(t))
+        .child(
+            row()
+                .key("header")
+                .w_full()
+                .gap(14.0)
+                .center_y()
+                .child(icon(&APP_ICON, 48.0).color(brand))
+                .child(
+                    col()
+                        .gap(2.0)
+                        .grow(1.0)
+                        .child(text("Pacman Notifier").font(type_::TITLE).color(t.text))
+                        .child(
+                            text("Pacman update notifier for the system tray")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            text("Arch / pacman / StatusNotifierItem")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary),
+                        )
+                        .child(
+                            el()
+                                .key("repo-link")
+                                .on_press(|_: &mut (), tx: &mut Tx| {
+                                    let _ = tx.open_url(REPOSITORY);
+                                })
+                                .child(text(REPOSITORY).font(type_::LABEL).color(accent)),
+                        ),
+                )
+                .child(
+                    text(format!("v{}", env!("CARGO_PKG_VERSION")))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        )
+        .child(el().grow(1.0))
+        .child(
+            row()
+                .key("footer")
+                .w_full()
+                .justify_end()
+                .child(
+                    el()
+                        .key("button-ok")
+                        .h(32.0)
+                        .px(14.0)
+                        .radius(radius::SM)
+                        .center()
+                        .fill(accent)
+                        .on_press(|_: &mut (), tx: &mut Tx| tx.close_window())
+                        .child(text("OK").font(type_::LABEL).color(t.bg)),
+                ),
+        )
+}
+
+fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
+    let dark = cx.system_dark();
+    let t = tok::theme(dark);
+    let accent = tok::accent(0, dark);
+    let brand = color_srgb(0xd3, 0x2f, 0x2f);
+
+    col()
+        .key("root")
+        .w_full()
+        .h_full()
+        .padding(24.0)
+        .gap(14.0)
+        .fill(t.bg)
+        .child(header(t, brand))
         .child(section(
             t,
             "Checking",
@@ -83,6 +182,7 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
                     accent,
                     |s| s.config.show_package_list = !s.config.show_package_list,
                 ),
+                max_packages_row(s, t),
                 ignored_row(s, t),
                 check_row("aur", "Include AUR updates (paru/yay)", s.config.aur, t, accent, |s| {
                     s.config.aur = !s.config.aur
@@ -105,13 +205,17 @@ fn view(s: &SettingsState, cx: &mut Cx<SettingsState>) -> El {
         .child(footer(t, accent))
 }
 
-fn header(t: Theme) -> El {
-    col()
+fn header(t: Theme, brand: Color) -> El {
+    row()
         .key("header")
-        .gap(2.0)
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(icon(&APP_ICON, 40.0).color(brand))
         .child(text("Pacman Notifier").font(type_::TITLE).color(t.text))
+        .child(el().grow(1.0))
         .child(
-            text(format!("version {}", env!("CARGO_PKG_VERSION")))
+            text(format!("v{}", env!("CARGO_PKG_VERSION")))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         )
@@ -210,6 +314,28 @@ fn check_row(
         .child(text(label).font(type_::LABEL).color(t.text))
 }
 
+fn max_packages_row(s: &SettingsState, t: Theme) -> El {
+    row()
+        .key("max-packages")
+        .h(34.0)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .radius(radius::SM)
+        .fill(t.card)
+        .child(text("Max packages in menu (0 = all)").font(type_::LABEL).color(t.text))
+        .child(el().grow(1.0))
+        .child(
+            text_input(&s.max_packages, type_::LABEL)
+                .key("max-packages-input")
+                .w(72.0)
+                .h(26.0)
+                .px(8.0)
+                .radius(radius::SM)
+                .fill(t.control_off),
+        )
+}
+
 fn ignored_row(s: &SettingsState, t: Theme) -> El {
     row()
         .key("ignored")
@@ -235,23 +361,14 @@ fn footer(t: Theme, accent: Color) -> El {
     row()
         .key("footer")
         .w_full()
-        .justify_between()
+        .justify_end()
         .center_y()
         .gap(8.0)
-        .child(
-            text(REPOSITORY)
-                .font(type_::LABEL)
-                .color(t.text_secondary),
-        )
-        .child(
-            row()
-                .gap(8.0)
-                .child(button("Cancel", false, t, accent, |_, tx| tx.close_window()))
-                .child(button("Save", true, t, accent, |s, tx| {
-                    s.save();
-                    tx.close_window();
-                })),
-        )
+        .child(button("Cancel", false, t, accent, |_, tx| tx.close_window()))
+        .child(button("Save", true, t, accent, |s, tx| {
+            s.save();
+            tx.close_window();
+        }))
 }
 
 fn button(

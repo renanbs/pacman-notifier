@@ -5,18 +5,21 @@ use ksni::Icon;
 pub const RED: [u8; 3] = [0xd3, 0x2f, 0x2f];
 pub const GREEN: [u8; 3] = [0x2f, 0xa4, 0x4f];
 const EYE: [u8; 3] = [0x1b, 0x1b, 0x1b];
-/// Mouth half-angle when fully open: 30°.
+
+/// Mouth half-angle when hungry: 30°.
 const MOUTH_OPEN: f64 = std::f64::consts::PI / 6.0;
+/// Mouth half-angle when up to date: 15° (keeps Pac-Man identity).
+const MOUTH_IDLE: f64 = std::f64::consts::PI / 12.0;
 const ANIMATION_STEPS: u8 = 8;
 
 const SIZES: [i32; 5] = [16, 22, 24, 32, 48];
 
-/// Pac-Man icons: red when updates are pending, green when up to date.
-/// Open mouth = updates; closed mouth = up to date, so state is readable
-/// without relying on color alone.
+/// Pac-Man icons: red with a wide mouth when updates are pending, green with a
+/// nearly closed mouth when up to date. State is readable without relying on
+/// color alone.
 pub fn icons(has_updates: bool) -> &'static [Icon] {
-    static RED_ICONS: LazyLock<Vec<Icon>> = LazyLock::new(|| render(RED, MOUTH_OPEN));
-    static GREEN_ICONS: LazyLock<Vec<Icon>> = LazyLock::new(|| render(GREEN, 0.0));
+    static RED_ICONS: LazyLock<Vec<Icon>> = LazyLock::new(|| render(RED, MOUTH_OPEN, true));
+    static GREEN_ICONS: LazyLock<Vec<Icon>> = LazyLock::new(|| render(GREEN, MOUTH_IDLE, false));
     if has_updates {
         &RED_ICONS[..]
     } else {
@@ -27,7 +30,7 @@ pub fn icons(has_updates: bool) -> &'static [Icon] {
 /// One chomping frame, shown while a check is running.
 pub fn checking_icons(has_updates: bool, phase: u8) -> Vec<Icon> {
     let color = if has_updates { RED } else { GREEN };
-    render(color, chomp_angle(phase))
+    render(color, chomp_angle(phase), false)
 }
 
 fn chomp_angle(phase: u8) -> f64 {
@@ -35,42 +38,51 @@ fn chomp_angle(phase: u8) -> f64 {
     MOUTH_OPEN * (0.15 + 0.85 * t.sin().abs())
 }
 
-fn render(color: [u8; 3], mouth_angle: f64) -> Vec<Icon> {
+fn render(color: [u8; 3], mouth_angle: f64, pellets: bool) -> Vec<Icon> {
     SIZES
         .iter()
-        .map(|&size| pacman_icon(size, color, mouth_angle))
+        .map(|&size| pacman_icon(size, color, mouth_angle, pellets))
         .collect()
 }
 
 /// Draw a Pac-Man facing right, anti-aliased by 4x4 supersampling.
 ///
 /// `mouth_angle` is the mouth half-angle in radians (0 = closed mouth). An eye
-/// is added from 22px up; below that it would be a blur.
+/// is added from 22px up. When `pellets` is true and the icon is large enough,
+/// small dots are drawn in front of the mouth.
 ///
 /// Returns an ARGB32 (network byte order) icon.
-fn pacman_icon(size: i32, color: [u8; 3], mouth_angle: f64) -> Icon {
+fn pacman_icon(size: i32, color: [u8; 3], mouth_angle: f64, pellets: bool) -> Icon {
     const SS: i32 = 4;
     let mut data = vec![0u8; (size * size * 4) as usize];
     let center = (size as f64 - 1.0) / 2.0;
-    let radius = size as f64 / 2.0 - 1.0;
+    let outline = (size as f64 * 0.06).clamp(0.6, 1.6);
+    let radius = size as f64 / 2.0 - 0.5 - outline;
     let tan_mouth = mouth_angle.tan();
+    let cos_mouth = mouth_angle.cos();
+    let sin_mouth = mouth_angle.sin();
     let eye_center = (center + 0.14 * radius, center - 0.40 * radius);
     let eye_radius = 0.13 * radius;
     let with_eye = size >= 22;
+    let total = (SS * SS) as u32;
 
     for y in 0..size {
         for x in 0..size {
             let mut covered = 0u32;
             let mut eye = 0u32;
+            let mut border = 0u32;
+
             for sy in 0..SS {
                 for sx in 0..SS {
                     let px = x as f64 + (sx as f64 + 0.5) / SS as f64;
                     let py = y as f64 + (sy as f64 + 0.5) / SS as f64;
                     let dx = px - center;
                     let dy = py - center;
-                    let inside_circle = dx * dx + dy * dy <= radius * radius;
-                    let inside_mouth = dx > 0.0 && dy.abs() <= dx * tan_mouth;
-                    if inside_circle && !inside_mouth {
+                    let dist = (dx * dx + dy * dy).sqrt();
+                    let in_mouth = mouth_angle > 0.001 && dx > 0.0 && dy.abs() <= dx * tan_mouth;
+                    let in_body = dist <= radius && !in_mouth;
+
+                    if in_body {
                         covered += 1;
                         if with_eye {
                             let ex = px - eye_center.0;
@@ -79,20 +91,90 @@ fn pacman_icon(size: i32, color: [u8; 3], mouth_angle: f64) -> Icon {
                                 eye += 1;
                             }
                         }
+                        continue;
+                    }
+
+                    let near_circle =
+                        dist <= radius + outline && dist >= radius - outline;
+                    let circle_border = near_circle
+                        && !(mouth_angle > 0.001 && dx > 0.0 && dy.abs() <= dx * tan_mouth);
+                    let mouth_border = mouth_angle > 0.001 && dx > 0.0 && dist <= radius + outline && {
+                        let line_dist = (dy.abs() * cos_mouth - dx * sin_mouth).abs();
+                        let along = dx * cos_mouth + dy.abs() * sin_mouth;
+                        line_dist <= outline && along <= radius + outline
+                    };
+                    if circle_border || mouth_border {
+                        border += 1;
                     }
                 }
             }
-            let alpha = (covered * 255 / (SS * SS) as u32) as u8;
-            let rgb = if eye > 0 {
-                blend(color, EYE, eye as f64 / covered as f64)
-            } else {
-                color
-            };
+
+            // Pellets in front of the mouth (updates state).
+            let mut pellet = 0u32;
+            if pellets && size >= 22 && mouth_angle > 0.001 {
+                let pr = (size as f64 * 0.065).max(1.4);
+                let defs = [
+                    (center + radius * 0.58, center, pr),
+                    (center + radius * 0.58 + pr * 2.8, center, pr * 0.75),
+                ];
+                for sy in 0..SS {
+                    for sx in 0..SS {
+                        let px = x as f64 + (sx as f64 + 0.5) / SS as f64;
+                        let py = y as f64 + (sy as f64 + 0.5) / SS as f64;
+                        let mut hit = false;
+                        for (pcx, pcy, r) in defs {
+                            let ddx = px - pcx;
+                            let ddy = py - pcy;
+                            if ddx * ddx + ddy * ddy <= r * r {
+                                hit = true;
+                                break;
+                            }
+                        }
+                        if hit {
+                            pellet += 1;
+                        }
+                    }
+                }
+            }
+
             let idx = ((y * size + x) * 4) as usize;
-            data[idx] = alpha;
-            data[idx + 1] = rgb[0];
-            data[idx + 2] = rgb[1];
-            data[idx + 3] = rgb[2];
+            if covered > 0 {
+                let alpha = (covered * 255 / total) as u8;
+                let rgb = if eye > 0 {
+                    blend(color, EYE, eye as f64 / covered as f64)
+                } else {
+                    color
+                };
+                if border > 0 {
+                    // Composite body over outline for a smooth edge.
+                    let border_alpha = (border * 255 / total) as u8;
+                    let [a, r, g, b] = over(
+                        [alpha, rgb[0], rgb[1], rgb[2]],
+                        [border_alpha, EYE[0], EYE[1], EYE[2]],
+                    );
+                    data[idx] = a;
+                    data[idx + 1] = r;
+                    data[idx + 2] = g;
+                    data[idx + 3] = b;
+                } else {
+                    data[idx] = alpha;
+                    data[idx + 1] = rgb[0];
+                    data[idx + 2] = rgb[1];
+                    data[idx + 3] = rgb[2];
+                }
+            } else if pellet > 0 {
+                let alpha = (pellet * 255 / total) as u8;
+                data[idx] = alpha;
+                data[idx + 1] = color[0];
+                data[idx + 2] = color[1];
+                data[idx + 3] = color[2];
+            } else if border > 0 {
+                let alpha = (border * 255 / total) as u8;
+                data[idx] = alpha;
+                data[idx + 1] = EYE[0];
+                data[idx + 2] = EYE[1];
+                data[idx + 3] = EYE[2];
+            }
         }
     }
 
@@ -104,6 +186,21 @@ fn blend(a: [u8; 3], b: [u8; 3], t: f64) -> [u8; 3] {
     [mix(0), mix(1), mix(2)]
 }
 
+/// Composite ARGB `top` over ARGB `bottom`.
+fn over(top: [u8; 4], bottom: [u8; 4]) -> [u8; 4] {
+    let ta = top[0] as f64 / 255.0;
+    let ba = bottom[0] as f64 / 255.0;
+    let oa = ta + ba * (1.0 - ta);
+    if oa <= 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let ch = |t: u8, b: u8| {
+        (((t as f64 / 255.0) * ta + (b as f64 / 255.0) * ba * (1.0 - ta)) / oa * 255.0).round()
+            as u8
+    };
+    [(oa * 255.0).round() as u8, ch(top[1], bottom[1]), ch(top[2], bottom[2]), ch(top[3], bottom[3])]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,40 +210,73 @@ mod tests {
         [icon.data[idx], icon.data[idx + 1], icon.data[idx + 2], icon.data[idx + 3]]
     }
 
+    fn visible(icon: &Icon) -> impl Iterator<Item = (i32, i32, [u8; 4])> + '_ {
+        (0..icon.height).flat_map(move |y| {
+            (0..icon.width).filter_map(move |x| {
+                let p = pixel(icon, x, y);
+                (p[0] > 0).then_some((x, y, p))
+            })
+        })
+    }
+
     #[test]
-    fn updates_icon_has_open_mouth_and_eye() {
-        let icon = pacman_icon(32, RED, MOUTH_OPEN);
+    fn updates_icon_has_open_mouth_eye_and_pellets() {
+        let icon = pacman_icon(32, RED, MOUTH_OPEN, true);
         assert_eq!(icon.width, 32);
         assert_eq!(icon.height, 32);
         assert_eq!(icon.data.len(), 32 * 32 * 4);
-        // left side is body, fully opaque, ARGB order
+        // left side is body
         assert_eq!(pixel(&icon, 4, 16), [255, RED[0], RED[1], RED[2]]);
-        // mouth on the right is transparent
-        assert_eq!(pixel(&icon, 28, 16)[0], 0);
+        // wide mouth on the right is transparent (off the pellet row)
+        assert_eq!(pixel(&icon, 28, 12)[0], 0);
         // corners are outside the circle
         assert_eq!(pixel(&icon, 0, 0)[0], 0);
         // the eye is darker than the body
         let eye = pixel(&icon, 18, 10);
         assert_eq!(eye[0], 255);
         assert!(eye[1] < RED[0]);
+        // pellets in front of the mouth
+        assert!(pixel(&icon, 24, 16)[0] > 0);
     }
 
     #[test]
-    fn up_to_date_icon_has_closed_mouth() {
-        let icon = pacman_icon(32, GREEN, 0.0);
-        // no mouth gap: the right side is solid body
-        assert_eq!(pixel(&icon, 28, 16), [255, GREEN[0], GREEN[1], GREEN[2]]);
+    fn up_to_date_icon_has_small_mouth_and_is_distinct() {
+        let open = pacman_icon(32, GREEN, MOUTH_OPEN, false);
+        let idle = pacman_icon(32, GREEN, MOUTH_IDLE, false);
+        // idle keeps a small mouth gap (Pac-Man identity), not a full circle
+        assert_eq!(pixel(&idle, 27, 16)[0], 0);
+        // ...but much less open than the updates icon.
+        let open_gap = (0..32).filter(|&x| pixel(&open, x, 16)[0] == 0).count();
+        let idle_gap = (0..32).filter(|&x| pixel(&idle, x, 16)[0] == 0).count();
+        assert!(idle_gap > 0);
+        assert!(idle_gap < open_gap);
+        assert_ne!(open.data, idle.data);
     }
 
     #[test]
-    fn tiny_icon_skips_the_eye() {
-        let icon = pacman_icon(16, RED, MOUTH_OPEN);
-        // every visible pixel keeps the body color: no eye was blended in
-        for px in icon.data.chunks_exact(4) {
-            if px[0] > 0 {
-                assert_eq!(&px[1..], &RED);
-            }
+    fn tiny_icon_has_no_eye_and_no_pellets() {
+        let icon = pacman_icon(16, RED, MOUTH_OPEN, true);
+        // no pellets at 16px (they would clutter the tray)
+        assert_eq!(pixel(&icon, 12, 7)[0], 0);
+        // no eye blended into the body; visible pixels are body/outline/antialiased edge
+        let eye_center = (8i32, 5i32);
+        let p = pixel(&icon, eye_center.0, eye_center.1);
+        assert_eq!(p, [255, RED[0], RED[1], RED[2]]);
+        for (_, _, px) in visible(&icon) {
+            // every visible pixel is on the red/outline ramp (no other hue)
+            assert!(px[2] <= px[1] && px[3] <= px[2], "unexpected pixel {px:?}");
         }
+    }
+
+    #[test]
+    fn outline_contrasts_on_the_edge() {
+        let icon = pacman_icon(32, GREEN, MOUTH_IDLE, false);
+        // top edge: outline at the rim, body just inside
+        let rim = pixel(&icon, 16, 0);
+        assert!(rim[0] > 0);
+        assert!(rim[1] < GREEN[0] || rim[2] < GREEN[1]);
+        let body = pixel(&icon, 16, 4);
+        assert_eq!(body, [255, GREEN[0], GREEN[1], GREEN[2]]);
     }
 
     #[test]
