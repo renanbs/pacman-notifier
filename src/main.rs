@@ -53,23 +53,23 @@ fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
                 i += 1;
                 let secs: u64 = args
                     .get(i)
-                    .ok_or("--interval precisa de um valor em segundos")?
+                    .ok_or("--interval needs a value in seconds")?
                     .parse()?;
                 if secs == 0 {
-                    return Err("--interval deve ser maior que zero".into());
+                    return Err("--interval must be greater than zero".into());
                 }
                 options.interval_override = Some(Duration::from_secs(secs));
             }
             "--help" | "-h" => {
                 println!(
-                    "pacman-notifier [--once] [--interval SEGUNDOS] [--settings]\n\n  \
-                     --once              verifica uma vez, imprime o resultado e sai\n  \
-                     --interval SEGUNDOS intervalo entre verificações (sobrepõe o config.toml)\n  \
-                     --settings          abre a tela de configuração"
+                    "pacman-notifier [--once] [--interval SECONDS] [--settings]\n\n  \
+                     --once              check once, print the result and exit\n  \
+                     --interval SECONDS  interval between checks (overrides config.toml)\n  \
+                     --settings          open the settings window"
                 );
                 std::process::exit(0);
             }
-            other => return Err(format!("argumento desconhecido: {other}").into()),
+            other => return Err(format!("unknown argument: {other}").into()),
         }
         i += 1;
     }
@@ -84,11 +84,14 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if options.once {
-        let updates = checker::check_updates()?;
+        let updates = checker::check_all(config.aur)?;
         for u in &updates {
             println!("{}", u.label());
         }
-        println!("{} atualização(ões)", updates.len());
+        match updates.len() {
+            1 => println!("1 update"),
+            n => println!("{n} updates"),
+        }
         return Ok(());
     }
 
@@ -105,7 +108,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let handle = match tray.spawn().await {
         Ok(handle) => Some(handle),
         Err(ksni::Error::WontShow) => {
-            eprintln!("sem bandeja StatusNotifierItem nesta sessão; usando apenas notificações");
+            eprintln!("no StatusNotifierItem tray in this session; notifications only");
             None
         }
         Err(e) => return Err(e.into()),
@@ -151,19 +154,20 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
 
         set_checking(&handle, true).await;
         let animation = start_animation(&handle);
-        let result = tokio::task::spawn_blocking(checker::check_updates).await;
+        let aur = config.aur;
+        let result = tokio::task::spawn_blocking(move || checker::check_all(aur)).await;
         if let Some(animation) = animation {
             animation.abort();
         }
         let mut updates = match result {
             Ok(Ok(updates)) => updates,
             Ok(Err(e)) => {
-                eprintln!("verificação falhou: {e}");
+                eprintln!("check failed: {e}");
                 set_checking(&handle, false).await;
                 continue;
             }
             Err(e) => {
-                eprintln!("verificação falhou: {e}");
+                eprintln!("check failed: {e}");
                 set_checking(&handle, false).await;
                 continue;
             }
@@ -200,7 +204,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
 /// share the main thread with the async runtime.
 async fn open_settings_window() {
     let Ok(exe) = std::env::current_exe() else {
-        eprintln!("não foi possível localizar o executável para abrir a configuração");
+        eprintln!("could not locate the executable to open settings");
         return;
     };
     let status = tokio::task::spawn_blocking(move || {
@@ -209,9 +213,9 @@ async fn open_settings_window() {
     .await;
     match status {
         Ok(Ok(status)) if status.success() => {}
-        Ok(Ok(status)) => eprintln!("tela de configuração saiu com {status}"),
-        Ok(Err(e)) => eprintln!("falha ao abrir a tela de configuração: {e}"),
-        Err(e) => eprintln!("falha ao abrir a tela de configuração: {e}"),
+        Ok(Ok(status)) => eprintln!("settings window exited with {status}"),
+        Ok(Err(e)) => eprintln!("failed to open the settings window: {e}"),
+        Err(e) => eprintln!("failed to open the settings window: {e}"),
     }
 }
 
@@ -250,10 +254,14 @@ async fn notify(updates: Vec<Update>) {
         body.push_str(&format!("\n… e mais {}", count - 5));
     }
     // Best effort: a session without a notification daemon must not kill us.
+    let summary = match count {
+        1 => "1 pacman update".to_string(),
+        n => format!("{n} pacman updates"),
+    };
     let _ = tokio::task::spawn_blocking(move || {
         notify_rust::Notification::new()
             .appname("Pacman Notifier")
-            .summary(&format!("{count} atualização(ões) do pacman"))
+            .summary(&summary)
             .body(&body)
             .icon("pacman")
             .show()

@@ -78,10 +78,12 @@ pacman-notifier [--once] [--interval SECONDS] [--settings]
 `$XDG_CONFIG_HOME/pacman-notifier/config.toml`):
 
 ```toml
-interval_secs = 3600       # minimum 60
-notify = true             # desktop notifications
-show_package_list = true  # package submenu
-ignored = "linux, firefox" # packages that do not count as updates
+interval_secs = 3600        # minimum 60
+notify = true              # desktop notifications
+show_package_list = true   # package submenu
+max_packages_in_menu = 10  # 0 = show all
+ignored = "linux, firefox"  # packages that do not count as updates
+aur = false                # include AUR updates (paru/yay)
 ```
 
 Everything is also editable from the tray menu and the settings window, applied

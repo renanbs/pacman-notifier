@@ -31,11 +31,19 @@ fn escape_mnemonic(s: &str) -> String {
 fn ago(t: Instant) -> String {
     let secs = t.elapsed().as_secs();
     if secs < 60 {
-        "agora mesmo".to_string()
+        "just now".to_string()
     } else if secs < 3600 {
-        format!("há {} min", secs / 60)
+        format!("{} min ago", secs / 60)
     } else {
-        format!("há {} h", secs / 3600)
+        format!("{} h ago", secs / 3600)
+    }
+}
+
+fn updates_text(count: usize) -> String {
+    match count {
+        0 => "All up to date".to_string(),
+        1 => "1 update available".to_string(),
+        n => format!("{n} updates available"),
     }
 }
 
@@ -62,16 +70,16 @@ impl ksni::Tray for Tray {
 
     fn tool_tip(&self) -> ksni::ToolTip {
         let description = if self.checking {
-            "Verificando atualizações…".to_string()
+            "Checking for updates…".to_string()
         } else if self.updates.is_empty() {
             match self.last_check {
-                Some(t) => format!("Tudo atualizado\nÚltima verificação: {}", ago(t)),
-                None => "Aguardando primeira verificação…".to_string(),
+                Some(t) => format!("All up to date\nLast check: {}", ago(t)),
+                None => "Waiting for the first check…".to_string(),
             }
         } else {
-            let mut text = format!("{} atualização(ões) disponível(is)", self.updates.len());
+            let mut text = updates_text(self.updates.len());
             if let Some(t) = self.last_check {
-                text.push_str(&format!("\nÚltima verificação: {}", ago(t)));
+                text.push_str(&format!("\nLast check: {}", ago(t)));
             }
             text
         };
@@ -87,11 +95,9 @@ impl ksni::Tray for Tray {
         use ksni::menu::*;
 
         let header = if self.checking {
-            "Verificando…".to_string()
-        } else if self.updates.is_empty() {
-            "Tudo atualizado".to_string()
+            "Checking…".to_string()
         } else {
-            format!("{} atualização(ões) disponível(is)", self.updates.len())
+            updates_text(self.updates.len())
         };
 
         let mut items: Vec<ksni::MenuItem<Self>> = vec![
@@ -104,21 +110,39 @@ impl ksni::Tray for Tray {
         ];
 
         if self.config.show_package_list && !self.updates.is_empty() {
+            let total = self.updates.len();
+            let limit = if self.config.max_packages_in_menu == 0 {
+                total
+            } else {
+                self.config.max_packages_in_menu.min(total)
+            };
+            let mut submenu: Vec<ksni::MenuItem<Self>> = self
+                .updates
+                .iter()
+                .take(limit)
+                .map(|u| {
+                    StandardItem {
+                        label: escape_mnemonic(&u.label()),
+                        enabled: false,
+                        ..Default::default()
+                    }
+                    .into()
+                })
+                .collect();
+            if limit < total {
+                submenu.push(
+                    StandardItem {
+                        label: format!("… and {} more", total - limit),
+                        enabled: false,
+                        ..Default::default()
+                    }
+                    .into(),
+                );
+            }
             items.push(
                 SubMenu {
-                    label: "Atualizações".to_string(),
-                    submenu: self
-                        .updates
-                        .iter()
-                        .map(|u| {
-                            StandardItem {
-                                label: escape_mnemonic(&u.label()),
-                                enabled: false,
-                                ..Default::default()
-                            }
-                            .into()
-                        })
-                        .collect(),
+                    label: "Updates".to_string(),
+                    submenu,
                     ..Default::default()
                 }
                 .into(),
@@ -128,7 +152,7 @@ impl ksni::Tray for Tray {
         items.push(ksni::MenuItem::Separator);
         items.push(
             StandardItem {
-                label: "Verificar agora".to_string(),
+                label: "Check now".to_string(),
                 icon_name: "view-refresh".to_string(),
                 enabled: !self.checking,
                 activate: Box::new(|this: &mut Self| {
@@ -140,7 +164,7 @@ impl ksni::Tray for Tray {
         );
         items.push(
             StandardItem {
-                label: "Configurações…".to_string(),
+                label: "Settings…".to_string(),
                 icon_name: "preferences-system".to_string(),
                 activate: Box::new(|this: &mut Self| {
                     let _ = this.cmd_tx.send(Command::Settings);
@@ -151,7 +175,7 @@ impl ksni::Tray for Tray {
         );
         items.push(
             StandardItem {
-                label: "Sobre".to_string(),
+                label: "About".to_string(),
                 icon_name: "help-about".to_string(),
                 activate: Box::new(|this: &mut Self| {
                     let _ = this.cmd_tx.send(Command::About);
@@ -162,7 +186,7 @@ impl ksni::Tray for Tray {
         );
         items.push(
             StandardItem {
-                label: "Sair".to_string(),
+                label: "Quit".to_string(),
                 icon_name: "application-exit".to_string(),
                 activate: Box::new(|this: &mut Self| {
                     let _ = this.cmd_tx.send(Command::Quit);
@@ -183,7 +207,14 @@ mod tests {
     #[test]
     fn underscores_are_escaped() {
         assert_eq!(escape_mnemonic("my_pkg 1.0_1"), "my__pkg 1.0__1");
-        assert_eq!(escape_mnemonic("sem underscore"), "sem underscore");
+        assert_eq!(escape_mnemonic("no underscore"), "no underscore");
+    }
+
+    #[test]
+    fn update_count_is_pluralized() {
+        assert_eq!(updates_text(0), "All up to date");
+        assert_eq!(updates_text(1), "1 update available");
+        assert_eq!(updates_text(3), "3 updates available");
     }
 
 

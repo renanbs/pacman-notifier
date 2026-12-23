@@ -72,6 +72,39 @@ fn run_pacman_qu() -> Result<Vec<Update>, String> {
     }
 }
 
+/// Repository updates plus AUR updates when `aur` is enabled.
+pub fn check_all(aur: bool) -> Result<Vec<Update>, String> {
+    let mut updates = check_updates()?;
+    if aur {
+        match check_aur_updates() {
+            Ok(mut aur_updates) => updates.append(&mut aur_updates),
+            Err(e) => eprintln!("AUR check failed: {e}"),
+        }
+    }
+    Ok(updates)
+}
+
+/// Foreign (AUR) updates via paru or yay, whichever is installed.
+pub fn check_aur_updates() -> Result<Vec<Update>, String> {
+    for helper in ["paru", "yay"] {
+        match Command::new(helper).arg("-Qua").output() {
+            Ok(output) => {
+                // helpers exit 1 when there is nothing to upgrade
+                if !output.status.success() && output.status.code() != Some(1) {
+                    return Err(format!(
+                        "{helper} -Qua failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+                return Ok(parse_updates(&String::from_utf8_lossy(&output.stdout)));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{helper}: {e}")),
+        }
+    }
+    Err("no AUR helper found (paru or yay)".to_string())
+}
+
 pub fn parse_updates(output: &str) -> Vec<Update> {
     output.lines().filter_map(parse_line).collect()
 }

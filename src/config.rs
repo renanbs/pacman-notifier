@@ -10,7 +10,9 @@ pub struct Config {
     pub interval_secs: u64,
     pub notify: bool,
     pub show_package_list: bool,
+    pub max_packages_in_menu: usize,
     pub ignored: Vec<String>,
+    pub aur: bool,
 }
 
 impl Default for Config {
@@ -19,7 +21,9 @@ impl Default for Config {
             interval_secs: DEFAULT_INTERVAL_SECS,
             notify: true,
             show_package_list: true,
+            max_packages_in_menu: 10,
             ignored: Vec::new(),
+            aur: false,
         }
     }
 }
@@ -64,7 +68,17 @@ impl Config {
                         config.show_package_list = show;
                     }
                 }
+                "max_packages_in_menu" => {
+                    if let Ok(max) = value.trim().parse::<usize>() {
+                        config.max_packages_in_menu = max;
+                    }
+                }
                 "ignored" => config.ignored = parse_ignored(value),
+                "aur" => {
+                    if let Some(aur) = parse_bool(value) {
+                        config.aur = aur;
+                    }
+                }
                 _ => {}
             }
         }
@@ -108,9 +122,11 @@ fn write_to(path: &Path, config: &Config) -> std::io::Result<()> {
         ("interval_secs", config.interval_secs.to_string()),
         ("notify", config.notify.to_string()),
         ("show_package_list", config.show_package_list.to_string()),
+        ("max_packages_in_menu", config.max_packages_in_menu.to_string()),
         ("ignored", config.ignored.join(", ")),
+        ("aur", config.aur.to_string()),
     ];
-    let mut seen = [false; 4];
+    let mut seen = [false; 6];
     let mut out = String::new();
     for line in existing.lines() {
         let key = line
@@ -169,6 +185,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_aur_and_menu_limit() {
+        let config = Config::parse("aur = true\nmax_packages_in_menu = 3\n");
+        assert!(config.aur);
+        assert_eq!(config.max_packages_in_menu, 3);
+        let config = Config::parse("aur = nope\nmax_packages_in_menu = x\n");
+        assert!(!config.aur);
+        assert_eq!(config.max_packages_in_menu, 10);
+    }
+
+    #[test]
     fn parses_booleans() {
         let config = Config::parse("notify = false\nshow_package_list = false\n");
         assert!(!config.notify);
@@ -197,27 +223,36 @@ mod tests {
             interval_secs: 120,
             notify: false,
             show_package_list: true,
+            max_packages_in_menu: 5,
             ignored: vec!["linux".to_string(), "firefox".to_string()],
+            aur: true,
         };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(
             text,
-            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\nignored = linux, firefox\n"
+            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\nmax_packages_in_menu = 5\nignored = linux, firefox\naur = true\n"
         );
     }
 
     #[test]
     fn write_appends_missing_keys() {
         let path = temp_path();
-        let config = Config { interval_secs: 90, notify: true, show_package_list: false, ignored: Vec::new() };
+        let config = Config {
+            interval_secs: 90,
+            notify: true,
+            show_package_list: false,
+            max_packages_in_menu: 10,
+            ignored: Vec::new(),
+            aur: false,
+        };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(
             text,
-            "interval_secs = 90\nnotify = true\nshow_package_list = false\nignored = \n"
+            "interval_secs = 90\nnotify = true\nshow_package_list = false\nmax_packages_in_menu = 10\nignored = \naur = false\n"
         );
     }
 }
