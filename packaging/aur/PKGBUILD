@@ -9,7 +9,7 @@ license=('MIT')
 depends=('gcc-libs')
 makedepends=('cargo')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('afd81ac049cf9a6e913ff613e2227e4204b39b1d6c351aabd354f5b767597ef8')
 
 prepare() {
   cd "$pkgname-$pkgver"
