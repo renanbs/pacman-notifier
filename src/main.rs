@@ -155,7 +155,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(animation) = animation {
             animation.abort();
         }
-        let updates = match result {
+        let mut updates = match result {
             Ok(Ok(updates)) => updates,
             Ok(Err(e)) => {
                 eprintln!("verificação falhou: {e}");
@@ -168,6 +168,8 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
         };
+
+        updates.retain(|update| !config.ignored.contains(&update.name));
 
         let signature: Vec<String> = updates.iter().map(Update::signature).collect();
         if config.notify && last_signature.as_ref() != Some(&signature) && !updates.is_empty() {

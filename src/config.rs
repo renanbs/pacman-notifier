@@ -10,6 +10,7 @@ pub struct Config {
     pub interval_secs: u64,
     pub notify: bool,
     pub show_package_list: bool,
+    pub ignored: Vec<String>,
 }
 
 impl Default for Config {
@@ -18,6 +19,7 @@ impl Default for Config {
             interval_secs: DEFAULT_INTERVAL_SECS,
             notify: true,
             show_package_list: true,
+            ignored: Vec::new(),
         }
     }
 }
@@ -62,6 +64,7 @@ impl Config {
                         config.show_package_list = show;
                     }
                 }
+                "ignored" => config.ignored = parse_ignored(value),
                 _ => {}
             }
         }
@@ -77,6 +80,16 @@ impl Config {
         }
         write_to(&path, self)
     }
+}
+
+/// Comma-separated package names, e.g. `linux, firefox`.
+pub fn parse_ignored(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 fn parse_bool(value: &str) -> Option<bool> {
@@ -95,8 +108,9 @@ fn write_to(path: &Path, config: &Config) -> std::io::Result<()> {
         ("interval_secs", config.interval_secs.to_string()),
         ("notify", config.notify.to_string()),
         ("show_package_list", config.show_package_list.to_string()),
+        ("ignored", config.ignored.join(", ")),
     ];
-    let mut seen = [false; 3];
+    let mut seen = [false; 4];
     let mut out = String::new();
     for line in existing.lines() {
         let key = line
@@ -148,6 +162,13 @@ mod tests {
     }
 
     #[test]
+    fn parses_ignored_packages() {
+        let config = Config::parse("ignored = linux, firefox , ,foo\n");
+        assert_eq!(config.ignored, ["linux", "firefox", "foo"]);
+        assert_eq!(Config::parse("ignored = \n").ignored, Vec::<String>::new());
+    }
+
+    #[test]
     fn parses_booleans() {
         let config = Config::parse("notify = false\nshow_package_list = false\n");
         assert!(!config.notify);
@@ -172,23 +193,31 @@ mod tests {
     fn write_replaces_known_keys_and_keeps_the_rest() {
         let path = temp_path();
         std::fs::write(&path, "# config\ninterval_secs = 3600\noutra = 1\nnotify = true\n").unwrap();
-        let config = Config { interval_secs: 120, notify: false, show_package_list: true };
+        let config = Config {
+            interval_secs: 120,
+            notify: false,
+            show_package_list: true,
+            ignored: vec!["linux".to_string(), "firefox".to_string()],
+        };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(
             text,
-            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\n"
+            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\nignored = linux, firefox\n"
         );
     }
 
     #[test]
     fn write_appends_missing_keys() {
         let path = temp_path();
-        let config = Config { interval_secs: 90, notify: true, show_package_list: false };
+        let config = Config { interval_secs: 90, notify: true, show_package_list: false, ignored: Vec::new() };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(text, "interval_secs = 90\nnotify = true\nshow_package_list = false\n");
+        assert_eq!(
+            text,
+            "interval_secs = 90\nnotify = true\nshow_package_list = false\nignored = \n"
+        );
     }
 }
