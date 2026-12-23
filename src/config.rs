@@ -1,0 +1,194 @@
+use std::path::{Path, PathBuf};
+
+pub const MIN_INTERVAL_SECS: u64 = 60;
+pub const DEFAULT_INTERVAL_SECS: u64 = 3600;
+
+/// Minimal `chave = valor` configuration, stored at
+/// `$XDG_CONFIG_HOME/pacman-notifier/config.toml` (or `~/.config/...`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub interval_secs: u64,
+    pub notify: bool,
+    pub show_package_list: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            interval_secs: DEFAULT_INTERVAL_SECS,
+            notify: true,
+            show_package_list: true,
+        }
+    }
+}
+
+impl Config {
+    pub fn path() -> Option<PathBuf> {
+        let base = match std::env::var_os("XDG_CONFIG_HOME") {
+            Some(dir) => PathBuf::from(dir),
+            None => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+        };
+        Some(base.join("pacman-notifier").join("config.toml"))
+    }
+
+    pub fn load() -> Self {
+        match Self::path().and_then(|path| std::fs::read_to_string(path).ok()) {
+            Some(text) => Self::parse(&text),
+            None => Self::default(),
+        }
+    }
+
+    pub fn parse(text: &str) -> Self {
+        let mut config = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split('#').next().unwrap_or("").split_once('=') else {
+                continue;
+            };
+            match key.trim() {
+                "interval_secs" => {
+                    if let Ok(secs) = value.trim().parse::<u64>() {
+                        if secs >= MIN_INTERVAL_SECS {
+                            config.interval_secs = secs;
+                        }
+                    }
+                }
+                "notify" => {
+                    if let Some(notify) = parse_bool(value) {
+                        config.notify = notify;
+                    }
+                }
+                "show_package_list" => {
+                    if let Some(show) = parse_bool(value) {
+                        config.show_package_list = show;
+                    }
+                }
+                _ => {}
+            }
+        }
+        config
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let path = Self::path().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "diretório de configuração não encontrado")
+        })?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        write_to(&path, self)
+    }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value.trim() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+/// Rewrites only the known keys, preserving everything else the user may have
+/// in the file (comments, unknown keys) and appending missing ones.
+fn write_to(path: &Path, config: &Config) -> std::io::Result<()> {
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let entries = [
+        ("interval_secs", config.interval_secs.to_string()),
+        ("notify", config.notify.to_string()),
+        ("show_package_list", config.show_package_list.to_string()),
+    ];
+    let mut seen = [false; 3];
+    let mut out = String::new();
+    for line in existing.lines() {
+        let key = line
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .split_once('=')
+            .map(|(key, _)| key.trim().to_string());
+        match key
+            .as_deref()
+            .and_then(|key| entries.iter().position(|(name, _)| *name == key))
+        {
+            Some(i) => {
+                if !seen[i] {
+                    out.push_str(&format!("{} = {}\n", entries[i].0, entries[i].1));
+                    seen[i] = true;
+                }
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    for (i, (name, value)) in entries.iter().enumerate() {
+        if !seen[i] {
+            out.push_str(&format!("{name} = {value}\n"));
+        }
+    }
+    std::fs::write(path, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_interval() {
+        assert_eq!(Config::parse("interval_secs = 120\n").interval_secs, 120);
+        assert_eq!(Config::parse("  interval_secs=600  # comentário\n").interval_secs, 600);
+    }
+
+    #[test]
+    fn defaults_when_missing_invalid_or_too_small() {
+        assert_eq!(Config::parse("").interval_secs, DEFAULT_INTERVAL_SECS);
+        assert_eq!(Config::parse("interval_secs = abc").interval_secs, DEFAULT_INTERVAL_SECS);
+        assert_eq!(Config::parse("interval_secs = 5").interval_secs, DEFAULT_INTERVAL_SECS);
+        assert_eq!(Config::parse("outra_chave = 10").interval_secs, DEFAULT_INTERVAL_SECS);
+    }
+
+    #[test]
+    fn parses_booleans() {
+        let config = Config::parse("notify = false\nshow_package_list = false\n");
+        assert!(!config.notify);
+        assert!(!config.show_package_list);
+        let config = Config::parse("notify = talvez\nshow_package_list = 0\n");
+        assert!(config.notify);
+        assert!(config.show_package_list);
+    }
+
+    fn temp_path() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "pacman-notifier-test-{}-{:?}.toml",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn write_replaces_known_keys_and_keeps_the_rest() {
+        let path = temp_path();
+        std::fs::write(&path, "# config\ninterval_secs = 3600\noutra = 1\nnotify = true\n").unwrap();
+        let config = Config { interval_secs: 120, notify: false, show_package_list: true };
+        write_to(&path, &config).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            text,
+            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\n"
+        );
+    }
+
+    #[test]
+    fn write_appends_missing_keys() {
+        let path = temp_path();
+        let config = Config { interval_secs: 90, notify: true, show_package_list: false };
+        write_to(&path, &config).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(text, "interval_secs = 90\nnotify = true\nshow_package_list = false\n");
+    }
+}

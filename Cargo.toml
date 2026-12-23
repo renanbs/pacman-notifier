@@ -1,0 +1,11 @@
+[package]
+name = "pacman-notifier"
+version = "0.1.0"
+edition = "2024"
+description = "Notificador de atualizações do pacman na bandeja do sistema"
+repository = "https://github.com/renanbs/pacman-notifier"
+
+[dependencies]
+ksni = "0.3.9"
+notify-rust = "4.19.1"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time", "sync"] }
