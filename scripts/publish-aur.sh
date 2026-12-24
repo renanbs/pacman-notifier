@@ -21,9 +21,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '%s\n' "$AUR_SSH_PRIVATE_KEY" >"$tmp/id"
 chmod 600 "$tmp/id"
-export GIT_SSH_COMMAND="ssh -i $tmp/id -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$tmp/known_hosts"
+known_hosts="$tmp/known_hosts"
+export GIT_SSH_COMMAND="ssh -i \"$tmp/id\" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=\"$known_hosts\""
 
-bash scripts/check-aur.sh "$tmp/id"
+bash scripts/check-aur.sh "$tmp/id" "$known_hosts"
 
 git -c advice.defaultBranchName=false -c init.defaultBranch=master \
   clone --quiet "ssh://aur@aur.archlinux.org/${pkgbase}.git" "$tmp/aur"

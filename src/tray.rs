@@ -4,11 +4,13 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::checker::Update;
 use crate::config::Config;
+use crate::distro::DistroKind;
 
 #[derive(Debug)]
 pub enum Command {
     CheckNow,
     UpdateNow,
+    OpenGarudaToolbox,
     Settings,
     About,
     Quit,
@@ -20,6 +22,7 @@ pub struct Tray {
     pub checking: bool,
     pub checking_phase: u8,
     pub config: Config,
+    pub distro_kind: DistroKind,
     pub cmd_tx: UnboundedSender<Command>,
 }
 
@@ -38,6 +41,10 @@ fn ago(t: Instant) -> String {
     } else {
         format!("{} h ago", secs / 3600)
     }
+}
+
+fn garuda_toolbox_item_visible(distro_kind: DistroKind) -> bool {
+    distro_kind == DistroKind::Garuda
 }
 
 fn updates_text(count: usize) -> String {
@@ -162,6 +169,19 @@ impl ksni::Tray for Tray {
             }
             .into(),
         );
+        if garuda_toolbox_item_visible(self.distro_kind) {
+            items.push(
+                StandardItem {
+                    label: "Open Garuda Toolbox".to_string(),
+                    icon_name: "applications-system".to_string(),
+                    activate: Box::new(|this: &mut Self| {
+                        let _ = this.cmd_tx.send(Command::OpenGarudaToolbox);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         items.push(
             StandardItem {
                 label: "Check now".to_string(),
@@ -229,5 +249,64 @@ mod tests {
         assert_eq!(updates_text(3), "3 updates available");
     }
 
+    #[test]
+    fn tray_menu_renders_garuda_toolbox_only_on_garuda() {
+        let garuda = crate::distro::parse_os_release("ID=garuda\nID_LIKE=arch\n");
+        let arch_derivative =
+            crate::distro::parse_os_release("ID=endeavouros\nID_LIKE=arch\n");
+        let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut tray = Tray {
+            updates: Vec::new(),
+            last_check: None,
+            checking: false,
+            checking_phase: 0,
+            config: Config::default(),
+            distro_kind: garuda.kind(),
+            cmd_tx,
+        };
 
+        let garuda_menu = <Tray as ksni::Tray>::menu(&tray);
+        assert!(garuda_menu.iter().any(|item| matches!(
+            item,
+            ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox"
+        )));
+
+        tray.distro_kind = arch_derivative.kind();
+        let other_menu = <Tray as ksni::Tray>::menu(&tray);
+        assert!(!other_menu.iter().any(|item| matches!(
+            item,
+            ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox"
+        )));
+    }
+
+    #[test]
+    fn garuda_toolbox_menu_item_dispatches_open_command() {
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut tray = Tray {
+            updates: Vec::new(),
+            last_check: None,
+            checking: false,
+            checking_phase: 0,
+            config: Config::default(),
+            distro_kind: DistroKind::Garuda,
+            cmd_tx,
+        };
+        let menu = <Tray as ksni::Tray>::menu(&tray);
+        let item = menu
+            .iter()
+            .find_map(|item| match item {
+                ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox" => {
+                    Some(item)
+                }
+                _ => None,
+            })
+            .expect("Garuda tray menu should include Toolbox");
+
+        (item.activate)(&mut tray);
+
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(Command::OpenGarudaToolbox)
+        ));
+    }
 }

@@ -28,6 +28,7 @@ struct Options {
 enum Action {
     Check,
     UpdateNow,
+    OpenGarudaToolbox,
     Settings,
     About,
     Quit,
@@ -122,6 +123,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         checking: false,
         checking_phase: 0,
         config: config.clone(),
+        distro_kind: distro.kind(),
         cmd_tx: cmd_tx.clone(),
     };
     let handle = match tray.spawn().await {
@@ -143,6 +145,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             cmd = cmd_rx.recv() => match cmd {
                 Some(Command::CheckNow) => Action::Check,
                 Some(Command::UpdateNow) => Action::UpdateNow,
+                Some(Command::OpenGarudaToolbox) => Action::OpenGarudaToolbox,
                 Some(Command::Settings) => Action::Settings,
                 Some(Command::About) => Action::About,
                 Some(Command::Quit) | None => Action::Quit,
@@ -152,8 +155,14 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             Action::Quit => break,
             Action::UpdateNow => {
                 let action = updater::UpdateAction::from_config(&config.update_action);
-                if let Err(e) = updater::run_action(action, &distro) {
+                if let Err(e) = updater::run_action(action, &distro, config.aur) {
                     eprintln!("update action failed: {e}");
+                }
+                continue;
+            }
+            Action::OpenGarudaToolbox => {
+                if let Err(e) = updater::open_garuda_toolbox() {
+                    eprintln!("could not open Garuda Toolbox: {e}");
                 }
                 continue;
             }

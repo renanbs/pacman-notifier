@@ -298,7 +298,7 @@ fn general_tab(s: &SettingsState, t: Theme, accent: Color) -> El {
 }
 
 fn update_tab(s: &SettingsState, t: Theme, accent: Color) -> El {
-    let resolved = s.update_action.resolve(&s.distro);
+    let resolved = s.update_action.resolve(&s.distro, s.config.aur);
     let resolved_label = format!("Auto will use: {}", resolved.label());
     col()
         .key("tab-content-update")
@@ -614,13 +614,18 @@ mod tests {
     }
 
     #[test]
-    fn selecting_update_action_updates_state() {
+    fn update_selector_does_not_offer_garuda_toolbox() {
         let mut rt = runtime();
         click(&mut rt, "tab-update");
-        click(&mut rt, "action-garuda-toolbox");
-        assert_eq!(rt.state.update_action, UpdateAction::GarudaToolbox);
-        // save() would persist this value
+        assert!(
+            !UpdateAction::ALL
+                .iter()
+                .any(|action| action.config_value() == "garuda-toolbox")
+        );
+
+        click(&mut rt, "action-aur-helper");
+        assert_eq!(rt.state.update_action, UpdateAction::AurHelper);
         rt.state.config.update_action = rt.state.update_action.config_value().to_string();
-        assert_eq!(rt.state.config.update_action, "garuda-toolbox");
+        assert_eq!(rt.state.config.update_action, "aur-helper");
     }
 }
