@@ -1,0 +1,55 @@
+name: publish-aur
+
+on:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-aur
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 90
+    env:
+      HOME: /home/builder
+    steps:
+      - name: Prepare container
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed base-devel git openssh jq sudo curl >/dev/null ||
+            { sleep 20; pacman -Syu --noconfirm --needed base-devel git openssh jq sudo curl >/dev/null; }
+          id builder >/dev/null 2>&1 || useradd --create-home builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          # Rust toolchain (rune requires 1.99.1)
+          su builder -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.99.1'
+          printf 'export PATH="$HOME/.cargo/bin:$PATH"\n' >>/home/builder/.bashrc
+
+      - uses: actions/checkout@v4
+
+      - name: Hand workspace to builder
+        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Check .SRCINFO is current
+        run: su builder -c 'cd "$GITHUB_WORKSPACE/packaging/aur" && makepkg --printsrcinfo | diff -u .SRCINFO -'
+
+      - name: Probe AUR access
+        continue-on-error: true
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: su builder -c 'cd "$GITHUB_WORKSPACE" && bash scripts/check-aur.sh'
+
+      - name: Build and verify
+        run: su builder -c 'cd "$GITHUB_WORKSPACE" && PATH="$HOME/.cargo/bin:$PATH" bash scripts/build.sh'
+
+      - name: Publish to AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: su builder -c 'cd "$GITHUB_WORKSPACE" && bash scripts/publish-aur.sh'
