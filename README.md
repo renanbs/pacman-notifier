@@ -23,8 +23,8 @@ MATE and bars such as Waybar on Hyprland/Sway.
 - **Settings window.** Check interval (presets or custom seconds), desktop
   notifications, package list toggle, max packages shown in the menu, ignored
   packages, optional AUR checking (`paru`/`yay`), autostart, and the "Update
-  now" action (auto by distro, Garuda Toolbox, Pamac, or terminal
-  `pacman -Syu`).
+  now" action (auto by distro, Garuda Toolbox, Garuda Update, Pamac, terminal
+  `pacman -Syu`, or AUR helper `paru`/`yay`).
 - **About window.** App icon, version and a clickable GitHub link.
 - **Desktop notifications.** Sent when the set of pending updates changes (also
   works without a tray, e.g. plain GNOME).
@@ -107,7 +107,7 @@ show_package_list = true   # package submenu
 max_packages_in_menu = 10  # 0 = show all
 ignored = "linux, firefox"  # packages that do not count as updates
 aur = false                # include AUR updates (paru/yay)
-update_action = "auto"     # auto, garuda-toolbox, garuda-update, pamac, pacman-terminal
+update_action = "auto"     # auto, garuda-toolbox, garuda-update, pamac, pacman-terminal, aur-helper
 ```
 
 Everything is also editable from the settings window, applied immediately.

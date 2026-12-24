@@ -152,7 +152,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             Action::Quit => break,
             Action::UpdateNow => {
                 let action = updater::UpdateAction::from_config(&config.update_action);
-                if let Err(e) = updater::run_action(action, &distro) {
+                if let Err(e) = updater::run_action(action, &distro, config.aur) {
                     eprintln!("update action failed: {e}");
                 }
                 continue;

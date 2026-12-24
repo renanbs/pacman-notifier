@@ -298,7 +298,7 @@ fn general_tab(s: &SettingsState, t: Theme, accent: Color) -> El {
 }
 
 fn update_tab(s: &SettingsState, t: Theme, accent: Color) -> El {
-    let resolved = s.update_action.resolve(&s.distro);
+    let resolved = s.update_action.resolve(&s.distro, s.config.aur);
     let resolved_label = format!("Auto will use: {}", resolved.label());
     col()
         .key("tab-content-update")

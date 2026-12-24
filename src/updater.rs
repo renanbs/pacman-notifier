@@ -9,15 +9,17 @@ pub enum UpdateAction {
     GarudaUpdate,
     Pamac,
     PacmanTerminal,
+    AurHelper,
 }
 
 impl UpdateAction {
-    pub const ALL: [UpdateAction; 5] = [
+    pub const ALL: [UpdateAction; 6] = [
         UpdateAction::Auto,
         UpdateAction::GarudaToolbox,
         UpdateAction::GarudaUpdate,
         UpdateAction::Pamac,
         UpdateAction::PacmanTerminal,
+        UpdateAction::AurHelper,
     ];
 
     pub fn from_config(value: &str) -> Self {
@@ -26,6 +28,7 @@ impl UpdateAction {
             "garuda-update" => UpdateAction::GarudaUpdate,
             "pamac" => UpdateAction::Pamac,
             "pacman-terminal" => UpdateAction::PacmanTerminal,
+            "aur-helper" => UpdateAction::AurHelper,
             _ => UpdateAction::Auto,
         }
     }
@@ -37,6 +40,7 @@ impl UpdateAction {
             UpdateAction::GarudaUpdate => "garuda-update",
             UpdateAction::Pamac => "pamac",
             UpdateAction::PacmanTerminal => "pacman-terminal",
+            UpdateAction::AurHelper => "aur-helper",
         }
     }
 
@@ -47,6 +51,7 @@ impl UpdateAction {
             UpdateAction::GarudaUpdate => "Garuda Update (terminal)",
             UpdateAction::Pamac => "Pamac (Manjaro)",
             UpdateAction::PacmanTerminal => "Terminal: pacman -Syu",
+            UpdateAction::AurHelper => "Terminal: paru/yay -Syu",
         }
     }
 
@@ -57,15 +62,22 @@ impl UpdateAction {
             UpdateAction::GarudaUpdate => "Run garuda-update in a terminal",
             UpdateAction::Pamac => "Open Pamac update manager",
             UpdateAction::PacmanTerminal => "Run pacman -Syu in a terminal (run0, pkexec or sudo)",
+            UpdateAction::AurHelper => "Run paru -Syu or yay -Syu in a terminal (repo + AUR)",
         }
     }
 
-    pub fn resolve(self, distro: &DistroInfo) -> ResolvedAction {
+    pub fn resolve(self, distro: &DistroInfo, aur: bool) -> ResolvedAction {
         let effective = match self {
             UpdateAction::Auto => match distro.kind() {
                 DistroKind::Garuda => UpdateAction::GarudaToolbox,
                 DistroKind::Manjaro => UpdateAction::Pamac,
-                DistroKind::Arch | DistroKind::Other => UpdateAction::PacmanTerminal,
+                DistroKind::Arch | DistroKind::Other => {
+                    if aur {
+                        UpdateAction::AurHelper
+                    } else {
+                        UpdateAction::PacmanTerminal
+                    }
+                }
             },
             other => other,
         };
@@ -85,15 +97,23 @@ impl ResolvedAction {
     }
 }
 
-pub fn run_action(action: UpdateAction, distro: &DistroInfo) -> Result<(), String> {
-    let resolved = action.resolve(distro);
+pub fn run_action(action: UpdateAction, distro: &DistroInfo, aur: bool) -> Result<(), String> {
+    let resolved = action.resolve(distro, aur);
     match resolved.effective {
         UpdateAction::Auto => unreachable!("auto resolves to a concrete action"),
         UpdateAction::GarudaToolbox => spawn_gui("garuda-toolbox", &[]),
         UpdateAction::GarudaUpdate => spawn_terminal_command(&privileged("garuda-update")),
         UpdateAction::Pamac => spawn_gui("pamac-manager", &["--updates"]),
         UpdateAction::PacmanTerminal => spawn_terminal_command(&privileged("pacman -Syu")),
+        UpdateAction::AurHelper => {
+            let helper = aur_helper(command_exists).ok_or("no AUR helper found (paru or yay)")?;
+            spawn_terminal_command(&format!("{helper} -Syu"))
+        }
     }
+}
+
+fn aur_helper(available: impl Fn(&str) -> bool) -> Option<&'static str> {
+    ["paru", "yay"].into_iter().find(|&tool| available(tool))
 }
 
 /// Tools that can elevate the update command, most appropriate first.
@@ -231,6 +251,7 @@ mod tests {
         assert_eq!(UpdateAction::from_config("garuda-update"), UpdateAction::GarudaUpdate);
         assert_eq!(UpdateAction::from_config("pamac"), UpdateAction::Pamac);
         assert_eq!(UpdateAction::from_config("pacman-terminal"), UpdateAction::PacmanTerminal);
+        assert_eq!(UpdateAction::from_config("aur-helper"), UpdateAction::AurHelper);
         assert_eq!(UpdateAction::from_config("unknown"), UpdateAction::Auto);
         assert_eq!(UpdateAction::from_config(""), UpdateAction::Auto);
     }
@@ -244,15 +265,37 @@ mod tests {
 
     #[test]
     fn auto_resolves_by_distro() {
-        assert_eq!(UpdateAction::Auto.resolve(&garuda()).effective, UpdateAction::GarudaToolbox);
-        assert_eq!(UpdateAction::Auto.resolve(&manjaro()).effective, UpdateAction::Pamac);
-        assert_eq!(UpdateAction::Auto.resolve(&arch()).effective, UpdateAction::PacmanTerminal);
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), false).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::Auto.resolve(&manjaro(), false).effective, UpdateAction::Pamac);
+        assert_eq!(UpdateAction::Auto.resolve(&arch(), false).effective, UpdateAction::PacmanTerminal);
+    }
+
+    #[test]
+    fn auto_uses_aur_helper_when_aur_enabled_on_arch_like() {
+        assert_eq!(UpdateAction::Auto.resolve(&arch(), true).effective, UpdateAction::AurHelper);
+        let endeavouros = parse_os_release("ID=endeavouros\nID_LIKE=arch\n");
+        assert_eq!(UpdateAction::Auto.resolve(&endeavouros, true).effective, UpdateAction::AurHelper);
+    }
+
+    #[test]
+    fn auto_keeps_distro_tool_when_aur_enabled_on_garuda_or_manjaro() {
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), true).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::Auto.resolve(&manjaro(), true).effective, UpdateAction::Pamac);
     }
 
     #[test]
     fn explicit_action_wins_over_distro() {
-        assert_eq!(UpdateAction::Pamac.resolve(&garuda()).effective, UpdateAction::Pamac);
-        assert_eq!(UpdateAction::GarudaToolbox.resolve(&arch()).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::Pamac.resolve(&garuda(), false).effective, UpdateAction::Pamac);
+        assert_eq!(UpdateAction::GarudaToolbox.resolve(&arch(), false).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::PacmanTerminal.resolve(&arch(), true).effective, UpdateAction::PacmanTerminal);
+        assert_eq!(UpdateAction::AurHelper.resolve(&garuda(), false).effective, UpdateAction::AurHelper);
+    }
+
+    #[test]
+    fn aur_helper_prefers_paru_then_yay() {
+        assert_eq!(aur_helper(|_| true), Some("paru"));
+        assert_eq!(aur_helper(|tool| tool == "yay"), Some("yay"));
+        assert_eq!(aur_helper(|_| false), None);
     }
 
     #[test]
