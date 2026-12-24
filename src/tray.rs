@@ -4,11 +4,13 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::checker::Update;
 use crate::config::Config;
+use crate::distro::DistroKind;
 
 #[derive(Debug)]
 pub enum Command {
     CheckNow,
     UpdateNow,
+    OpenGarudaToolbox,
     Settings,
     About,
     Quit,
@@ -20,6 +22,7 @@ pub struct Tray {
     pub checking: bool,
     pub checking_phase: u8,
     pub config: Config,
+    pub distro_kind: DistroKind,
     pub cmd_tx: UnboundedSender<Command>,
 }
 
@@ -38,6 +41,10 @@ fn ago(t: Instant) -> String {
     } else {
         format!("{} h ago", secs / 3600)
     }
+}
+
+fn garuda_toolbox_item_visible(distro_kind: DistroKind) -> bool {
+    distro_kind == DistroKind::Garuda
 }
 
 fn updates_text(count: usize) -> String {
@@ -162,6 +169,19 @@ impl ksni::Tray for Tray {
             }
             .into(),
         );
+        if garuda_toolbox_item_visible(self.distro_kind) {
+            items.push(
+                StandardItem {
+                    label: "Open Garuda Toolbox".to_string(),
+                    icon_name: "applications-system".to_string(),
+                    activate: Box::new(|this: &mut Self| {
+                        let _ = this.cmd_tx.send(Command::OpenGarudaToolbox);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         items.push(
             StandardItem {
                 label: "Check now".to_string(),
@@ -229,5 +249,13 @@ mod tests {
         assert_eq!(updates_text(3), "3 updates available");
     }
 
+    #[test]
+    fn garuda_toolbox_menu_item_is_only_present_on_garuda() {
+        let garuda = crate::distro::parse_os_release("ID=garuda\nID_LIKE=arch\n");
+        let arch_derivative =
+            crate::distro::parse_os_release("ID=endeavouros\nID_LIKE=arch\n");
 
+        assert!(garuda_toolbox_item_visible(garuda.kind()));
+        assert!(!garuda_toolbox_item_visible(arch_derivative.kind()));
+    }
 }

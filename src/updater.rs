@@ -5,7 +5,6 @@ use crate::distro::{DistroInfo, DistroKind};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateAction {
     Auto,
-    GarudaToolbox,
     GarudaUpdate,
     Pamac,
     PacmanTerminal,
@@ -13,9 +12,8 @@ pub enum UpdateAction {
 }
 
 impl UpdateAction {
-    pub const ALL: [UpdateAction; 6] = [
+    pub const ALL: [UpdateAction; 5] = [
         UpdateAction::Auto,
-        UpdateAction::GarudaToolbox,
         UpdateAction::GarudaUpdate,
         UpdateAction::Pamac,
         UpdateAction::PacmanTerminal,
@@ -24,7 +22,7 @@ impl UpdateAction {
 
     pub fn from_config(value: &str) -> Self {
         match value.trim() {
-            "garuda-toolbox" => UpdateAction::GarudaToolbox,
+            "garuda-toolbox" => UpdateAction::Auto,
             "garuda-update" => UpdateAction::GarudaUpdate,
             "pamac" => UpdateAction::Pamac,
             "pacman-terminal" => UpdateAction::PacmanTerminal,
@@ -36,7 +34,6 @@ impl UpdateAction {
     pub fn config_value(self) -> &'static str {
         match self {
             UpdateAction::Auto => "auto",
-            UpdateAction::GarudaToolbox => "garuda-toolbox",
             UpdateAction::GarudaUpdate => "garuda-update",
             UpdateAction::Pamac => "pamac",
             UpdateAction::PacmanTerminal => "pacman-terminal",
@@ -47,7 +44,6 @@ impl UpdateAction {
     pub fn label(self) -> &'static str {
         match self {
             UpdateAction::Auto => "Auto (detect distro)",
-            UpdateAction::GarudaToolbox => "Garuda Toolbox",
             UpdateAction::GarudaUpdate => "Garuda Update (terminal)",
             UpdateAction::Pamac => "Pamac (Manjaro)",
             UpdateAction::PacmanTerminal => "Terminal: pacman -Syu",
@@ -58,7 +54,6 @@ impl UpdateAction {
     pub fn description(self) -> &'static str {
         match self {
             UpdateAction::Auto => "Pick the best option for the detected distro",
-            UpdateAction::GarudaToolbox => "Open Garuda Toolbox",
             UpdateAction::GarudaUpdate => "Run garuda-update in a terminal",
             UpdateAction::Pamac => "Open Pamac update manager",
             UpdateAction::PacmanTerminal => "Run pacman -Syu in a terminal (run0, pkexec or sudo)",
@@ -69,7 +64,7 @@ impl UpdateAction {
     pub fn resolve(self, distro: &DistroInfo, aur: bool) -> ResolvedAction {
         let effective = match self {
             UpdateAction::Auto => match distro.kind() {
-                DistroKind::Garuda => UpdateAction::GarudaToolbox,
+                DistroKind::Garuda => UpdateAction::GarudaUpdate,
                 DistroKind::Manjaro => UpdateAction::Pamac,
                 DistroKind::Arch | DistroKind::Other => {
                     if aur {
@@ -97,11 +92,14 @@ impl ResolvedAction {
     }
 }
 
+pub fn open_garuda_toolbox() -> Result<(), String> {
+    spawn_gui("garuda-toolbox", &[])
+}
+
 pub fn run_action(action: UpdateAction, distro: &DistroInfo, aur: bool) -> Result<(), String> {
     let resolved = action.resolve(distro, aur);
     match resolved.effective {
         UpdateAction::Auto => unreachable!("auto resolves to a concrete action"),
-        UpdateAction::GarudaToolbox => spawn_gui("garuda-toolbox", &[]),
         UpdateAction::GarudaUpdate => spawn_terminal_command(&privileged("garuda-update")),
         UpdateAction::Pamac => spawn_gui("pamac-manager", &["--updates"]),
         UpdateAction::PacmanTerminal => spawn_terminal_command(&privileged("pacman -Syu")),
@@ -247,7 +245,7 @@ mod tests {
     #[test]
     fn parses_action_config() {
         assert_eq!(UpdateAction::from_config("auto"), UpdateAction::Auto);
-        assert_eq!(UpdateAction::from_config("garuda-toolbox"), UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::from_config("garuda-toolbox"), UpdateAction::Auto);
         assert_eq!(UpdateAction::from_config("garuda-update"), UpdateAction::GarudaUpdate);
         assert_eq!(UpdateAction::from_config("pamac"), UpdateAction::Pamac);
         assert_eq!(UpdateAction::from_config("pacman-terminal"), UpdateAction::PacmanTerminal);
@@ -265,7 +263,7 @@ mod tests {
 
     #[test]
     fn auto_resolves_by_distro() {
-        assert_eq!(UpdateAction::Auto.resolve(&garuda(), false).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), false).effective, UpdateAction::GarudaUpdate);
         assert_eq!(UpdateAction::Auto.resolve(&manjaro(), false).effective, UpdateAction::Pamac);
         assert_eq!(UpdateAction::Auto.resolve(&arch(), false).effective, UpdateAction::PacmanTerminal);
     }
@@ -279,14 +277,13 @@ mod tests {
 
     #[test]
     fn auto_keeps_distro_tool_when_aur_enabled_on_garuda_or_manjaro() {
-        assert_eq!(UpdateAction::Auto.resolve(&garuda(), true).effective, UpdateAction::GarudaToolbox);
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), true).effective, UpdateAction::GarudaUpdate);
         assert_eq!(UpdateAction::Auto.resolve(&manjaro(), true).effective, UpdateAction::Pamac);
     }
 
     #[test]
     fn explicit_action_wins_over_distro() {
         assert_eq!(UpdateAction::Pamac.resolve(&garuda(), false).effective, UpdateAction::Pamac);
-        assert_eq!(UpdateAction::GarudaToolbox.resolve(&arch(), false).effective, UpdateAction::GarudaToolbox);
         assert_eq!(UpdateAction::PacmanTerminal.resolve(&arch(), true).effective, UpdateAction::PacmanTerminal);
         assert_eq!(UpdateAction::AurHelper.resolve(&garuda(), false).effective, UpdateAction::AurHelper);
     }
