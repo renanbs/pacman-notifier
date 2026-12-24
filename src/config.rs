@@ -13,6 +13,7 @@ pub struct Config {
     pub max_packages_in_menu: usize,
     pub ignored: Vec<String>,
     pub aur: bool,
+    pub update_action: String,
 }
 
 impl Default for Config {
@@ -24,6 +25,7 @@ impl Default for Config {
             max_packages_in_menu: 10,
             ignored: Vec::new(),
             aur: false,
+            update_action: "auto".to_string(),
         }
     }
 }
@@ -79,6 +81,12 @@ impl Config {
                         config.aur = aur;
                     }
                 }
+                "update_action" => {
+                    let value = value.trim();
+                    if !value.is_empty() {
+                        config.update_action = value.to_string();
+                    }
+                }
                 _ => {}
             }
         }
@@ -125,8 +133,9 @@ fn write_to(path: &Path, config: &Config) -> std::io::Result<()> {
         ("max_packages_in_menu", config.max_packages_in_menu.to_string()),
         ("ignored", config.ignored.join(", ")),
         ("aur", config.aur.to_string()),
+        ("update_action", config.update_action.clone()),
     ];
-    let mut seen = [false; 6];
+    let mut seen = [false; 7];
     let mut out = String::new();
     for line in existing.lines() {
         let key = line
@@ -216,6 +225,15 @@ mod tests {
     }
 
     #[test]
+    fn parses_update_action() {
+        assert_eq!(Config::parse("update_action = garuda-toolbox\n").update_action, "garuda-toolbox");
+        assert_eq!(Config::parse("update_action = pamac\n").update_action, "pamac");
+        assert_eq!(Config::parse("update_action = pacman-terminal\n").update_action, "pacman-terminal");
+        assert_eq!(Config::parse("update_action =   \n").update_action, "auto");
+        assert_eq!(Config::parse("").update_action, "auto");
+    }
+
+    #[test]
     fn write_replaces_known_keys_and_keeps_the_rest() {
         let path = temp_path();
         std::fs::write(&path, "# config\ninterval_secs = 3600\noutra = 1\nnotify = true\n").unwrap();
@@ -226,13 +244,14 @@ mod tests {
             max_packages_in_menu: 5,
             ignored: vec!["linux".to_string(), "firefox".to_string()],
             aur: true,
+            update_action: "garuda-toolbox".to_string(),
         };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(
             text,
-            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\nmax_packages_in_menu = 5\nignored = linux, firefox\naur = true\n"
+            "# config\ninterval_secs = 120\noutra = 1\nnotify = false\nshow_package_list = true\nmax_packages_in_menu = 5\nignored = linux, firefox\naur = true\nupdate_action = garuda-toolbox\n"
         );
     }
 
@@ -246,13 +265,14 @@ mod tests {
             max_packages_in_menu: 10,
             ignored: Vec::new(),
             aur: false,
+            update_action: "auto".to_string(),
         };
         write_to(&path, &config).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(
             text,
-            "interval_secs = 90\nnotify = true\nshow_package_list = false\nmax_packages_in_menu = 10\nignored = \naur = false\n"
+            "interval_secs = 90\nnotify = true\nshow_package_list = false\nmax_packages_in_menu = 10\nignored = \naur = false\nupdate_action = auto\n"
         );
     }
 }

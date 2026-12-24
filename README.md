@@ -18,11 +18,13 @@ MATE and bars such as Waybar on Hyprland/Sway.
 - **Safe update checks.** Uses `checkupdates` (from `pacman-contrib`) so the
   pacman lock is not held, falling back to `pacman -Qu` when it is not
   installed.
-- **Tray menu.** Package list (with a configurable limit), "Check now",
-  "Settings…", "About" and "Quit".
+- **Tray menu.** Package list (with a configurable limit), "Update now",
+  "Check now", "Settings…", "About" and "Quit".
 - **Settings window.** Check interval (presets or custom seconds), desktop
   notifications, package list toggle, max packages shown in the menu, ignored
-  packages, optional AUR checking (`paru`/`yay`), and autostart.
+  packages, optional AUR checking (`paru`/`yay`), autostart, and the "Update
+  now" action (auto by distro, Garuda Toolbox, Pamac, or terminal
+  `pacman -Syu`).
 - **About window.** App icon, version and a clickable GitHub link.
 - **Desktop notifications.** Sent when the set of pending updates changes (also
   works without a tray, e.g. plain GNOME).
@@ -31,10 +33,13 @@ MATE and bars such as Waybar on Hyprland/Sway.
 ## Screenshots
 
 <p align="center">
+  <img src="assets/screenshot-tray-menu.png" width="340" alt="Tray menu on KDE Plasma (Garuda)">
   <img src="assets/screenshot-settings.png" width="430" alt="Settings window">
   <img src="assets/screenshot-about.png" width="360" alt="About window">
 </p>
 
+- **Tray menu:** update count, package list, "Update now", "Check now",
+  "Settings…", "About" and "Quit" (shown on KDE Plasma/Garuda).
 - **Settings:** configure check interval, notifications, menu/package options,
   ignored packages, AUR checks and autostart. "Save" applies immediately.
 - **About:** quick app info with the version and the project link.
@@ -102,9 +107,13 @@ show_package_list = true   # package submenu
 max_packages_in_menu = 10  # 0 = show all
 ignored = "linux, firefox"  # packages that do not count as updates
 aur = false                # include AUR updates (paru/yay)
+update_action = "auto"     # auto, garuda-toolbox, garuda-update, pamac, pacman-terminal
 ```
 
 Everything is also editable from the settings window, applied immediately.
+
+Terminal update actions escalate with the first available tool: `run0`,
+`pkexec`, then `sudo`.
 
 Autostart uses the standard XDG entry
 `~/.config/autostart/pacman-notifier.desktop`, toggled from the settings window.

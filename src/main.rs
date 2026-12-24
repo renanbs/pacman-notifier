@@ -1,9 +1,11 @@
 mod autostart;
 mod checker;
 mod config;
+mod distro;
 mod icon;
 mod tray;
 mod ui;
+mod updater;
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +27,7 @@ struct Options {
 
 enum Action {
     Check,
+    UpdateNow,
     Settings,
     About,
     Quit,
@@ -93,6 +96,7 @@ fn parse_args() -> Result<Options, Box<dyn std::error::Error>> {
 
 async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let mut config = Config::load();
+    let distro = distro::detect();
     let mut interval = Duration::from_secs(config.interval_secs);
     if let Some(override_interval) = options.interval_override {
         interval = override_interval;
@@ -138,6 +142,7 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             _ = ticker.tick() => Action::Check,
             cmd = cmd_rx.recv() => match cmd {
                 Some(Command::CheckNow) => Action::Check,
+                Some(Command::UpdateNow) => Action::UpdateNow,
                 Some(Command::Settings) => Action::Settings,
                 Some(Command::About) => Action::About,
                 Some(Command::Quit) | None => Action::Quit,
@@ -145,6 +150,13 @@ async fn daemon(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         };
         match action {
             Action::Quit => break,
+            Action::UpdateNow => {
+                let action = updater::UpdateAction::from_config(&config.update_action);
+                if let Err(e) = updater::run_action(action, &distro) {
+                    eprintln!("update action failed: {e}");
+                }
+                continue;
+            }
             Action::Settings => {
                 open_window("--settings", "settings").await;
                 let new_config = Config::load();
@@ -273,13 +285,18 @@ async fn notify(updates: Vec<Update>) {
         1 => "1 pacman update".to_string(),
         n => format!("{n} pacman updates"),
     };
+    let icon = icon::notification_icon_path();
     let _ = tokio::task::spawn_blocking(move || {
-        notify_rust::Notification::new()
+        let mut notification = notify_rust::Notification::new();
+        notification
             .appname("Pacman Notifier")
             .summary(&summary)
-            .body(&body)
-            .icon("pacman")
-            .show()
+            .body(&body);
+        match icon {
+            Some(path) => notification.icon(&path.to_string_lossy()),
+            None => notification.icon("pacman-notifier"),
+        };
+        notification.show()
     })
     .await;
 }

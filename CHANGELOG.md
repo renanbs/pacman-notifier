@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] - 2026-12-23
+
+### Added
+- "Update now" tray action to launch the system update flow.
+- Settings "Update" tab showing the detected distro and a configurable update action (Auto, Garuda Toolbox, Garuda Update, Pamac, or terminal `pacman -Syu`).
+
+### Changed
+- Terminal update actions escalate with the first available tool (`run0`, `pkexec`, `sudo`) instead of hardcoding `sudo`.
+
+### Fixed
+- Notification icon is sent as a PNG file path, so it renders even without an installed icon theme entry (previously a broken icon).
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

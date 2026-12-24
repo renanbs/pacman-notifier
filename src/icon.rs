@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use ksni::Icon;
@@ -13,6 +14,33 @@ const MOUTH_IDLE: f64 = std::f64::consts::PI / 12.0;
 const ANIMATION_STEPS: u8 = 8;
 
 const SIZES: [i32; 5] = [16, 22, 24, 32, 48];
+
+/// 48px app icon shipped in the package; embedded so notifications show it
+/// even when running from a build directory or with a minimal icon theme.
+const NOTIFICATION_ICON_PNG: &[u8] =
+    include_bytes!("../assets/hicolor/48x48/apps/pacman-notifier.png");
+
+/// Path to a PNG of the app icon for desktop notifications.
+///
+/// The notification `icon` field is resolved through the icon theme, and the
+/// `pacman-notifier` icon only exists once the package is installed. Writing
+/// the embedded PNG to a runtime directory and passing its path works on any
+/// desktop and icon theme.
+pub fn notification_icon_path() -> Option<&'static Path> {
+    static PATH: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        let base = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from))
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join("pacman-notifier");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("notification-icon.png");
+        std::fs::write(&path, NOTIFICATION_ICON_PNG).ok()?;
+        Some(path)
+    });
+    PATH.as_deref()
+}
 
 /// Pac-Man icons: red with a wide mouth when updates are pending, green with a
 /// nearly closed mouth when up to date. State is readable without relying on
@@ -266,6 +294,13 @@ mod tests {
             // every visible pixel is on the red/outline ramp (no other hue)
             assert!(px[2] <= px[1] && px[3] <= px[2], "unexpected pixel {px:?}");
         }
+    }
+
+    #[test]
+    fn notification_icon_is_materialized_as_png() {
+        let path = notification_icon_path().expect("icon should be written");
+        let bytes = std::fs::read(path).expect("icon file should exist");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
     }
 
     #[test]
