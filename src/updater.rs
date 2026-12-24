@@ -9,6 +9,7 @@ pub enum UpdateAction {
     Pamac,
     PacmanTerminal,
     AurHelper,
+    RepoThenAur,
 }
 
 impl UpdateAction {
@@ -38,6 +39,7 @@ impl UpdateAction {
             UpdateAction::Pamac => "pamac",
             UpdateAction::PacmanTerminal => "pacman-terminal",
             UpdateAction::AurHelper => "aur-helper",
+            UpdateAction::RepoThenAur => "auto",
         }
     }
 
@@ -48,6 +50,7 @@ impl UpdateAction {
             UpdateAction::Pamac => "Pamac (Manjaro)",
             UpdateAction::PacmanTerminal => "Terminal: pacman -Syu",
             UpdateAction::AurHelper => "Terminal: paru/yay -Syu",
+            UpdateAction::RepoThenAur => "Terminal: distro update, then paru/yay -Sua",
         }
     }
 
@@ -58,12 +61,16 @@ impl UpdateAction {
             UpdateAction::Pamac => "Open Pamac update manager",
             UpdateAction::PacmanTerminal => "Run pacman -Syu in a terminal (run0, pkexec or sudo)",
             UpdateAction::AurHelper => "Run paru -Syu or yay -Syu in a terminal (repo + AUR)",
+            UpdateAction::RepoThenAur => "Update distro packages, then AUR packages in one terminal",
         }
     }
 
     pub fn resolve(self, distro: &DistroInfo, aur: bool) -> ResolvedAction {
         let effective = match self {
             UpdateAction::Auto => match distro.kind() {
+                DistroKind::Garuda if aur => UpdateAction::RepoThenAur,
+                DistroKind::Manjaro if aur => UpdateAction::RepoThenAur,
+                DistroKind::Arch if aur => UpdateAction::RepoThenAur,
                 DistroKind::Garuda => UpdateAction::GarudaUpdate,
                 DistroKind::Manjaro => UpdateAction::Pamac,
                 DistroKind::Arch | DistroKind::Other => {
@@ -107,12 +114,33 @@ pub fn run_action(action: UpdateAction, distro: &DistroInfo, aur: bool) -> Resul
             let helper = aur_helper(command_exists).ok_or("no AUR helper found (paru or yay)")?;
             spawn_terminal_command(&format!("{helper} -Syu"))
         }
+        UpdateAction::RepoThenAur => {
+            let helper = aur_helper(command_exists).ok_or("no AUR helper found (paru or yay)")?;
+            let base = repo_update_command(distro, privileged);
+            spawn_terminal_command(&sequence_command(&base, helper))
+        }
     }
 }
 
 fn aur_helper(available: impl Fn(&str) -> bool) -> Option<&'static str> {
     ["paru", "yay"].into_iter().find(|&tool| available(tool))
 }
+fn sequence_command(base: &str, helper: &str) -> String {
+    format!("{base} && {helper} -Sua")
+}
+
+fn repo_update_command(
+    distro: &DistroInfo,
+    elevate: impl Fn(&str) -> String,
+) -> String {
+    match distro.kind() {
+        DistroKind::Garuda => elevate("garuda-update"),
+        DistroKind::Manjaro => "pamac upgrade".to_string(),
+        DistroKind::Arch => elevate("pacman -Syu"),
+        DistroKind::Other => unreachable!("Other does not resolve to RepoThenAur"),
+    }
+}
+
 
 /// Tools that can elevate the update command, most appropriate first.
 ///
@@ -269,20 +297,51 @@ mod tests {
     }
 
     #[test]
-    fn auto_uses_aur_helper_when_aur_enabled_on_arch_like() {
-        assert_eq!(UpdateAction::Auto.resolve(&arch(), true).effective, UpdateAction::AurHelper);
+    fn auto_sequences_distro_then_aur_for_garuda_arch_and_manjaro() {
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), true).effective, UpdateAction::RepoThenAur);
+        assert_eq!(UpdateAction::Auto.resolve(&manjaro(), true).effective, UpdateAction::RepoThenAur);
+        assert_eq!(UpdateAction::Auto.resolve(&arch(), true).effective, UpdateAction::RepoThenAur);
         let endeavouros = parse_os_release("ID=endeavouros\nID_LIKE=arch\n");
         assert_eq!(UpdateAction::Auto.resolve(&endeavouros, true).effective, UpdateAction::AurHelper);
     }
 
     #[test]
-    fn auto_keeps_distro_tool_when_aur_enabled_on_garuda_or_manjaro() {
-        assert_eq!(UpdateAction::Auto.resolve(&garuda(), true).effective, UpdateAction::GarudaUpdate);
-        assert_eq!(UpdateAction::Auto.resolve(&manjaro(), true).effective, UpdateAction::Pamac);
+    fn explicit_pamac_stays_gui_action_when_aur_is_enabled() {
+        assert_eq!(UpdateAction::Pamac.resolve(&manjaro(), true).effective, UpdateAction::Pamac);
     }
 
     #[test]
+    fn auto_keeps_distro_tool_when_aur_enabled_on_garuda_or_manjaro() {
+        assert_eq!(UpdateAction::Auto.resolve(&garuda(), false).effective, UpdateAction::GarudaUpdate);
+        assert_eq!(UpdateAction::Auto.resolve(&manjaro(), false).effective, UpdateAction::Pamac);
+        assert_eq!(UpdateAction::Auto.resolve(&arch(), false).effective, UpdateAction::PacmanTerminal);
+    }
+    #[test]
+    fn repo_then_aur_sequence_short_circuits_and_is_aur_only() {
+        assert_eq!(sequence_command("base", "paru"), "base && paru -Sua");
+        assert_eq!(sequence_command("base", "yay"), "base && yay -Sua");
+
+        let status = Command::new("bash")
+            .args(["-lc", &sequence_command("false", "true")])
+            .status()
+            .expect("bash should execute the update sequence");
+        assert!(!status.success(), "the helper must be skipped after a failed base command");
+    }
+
+    #[test]
+    fn repo_update_command_keeps_pamac_unprivileged_and_escalates_garuda_and_arch() {
+        let elevate = |command: &str| format!("elevated {command}");
+
+        assert_eq!(repo_update_command(&manjaro(), elevate), "pamac upgrade");
+        assert_eq!(repo_update_command(&garuda(), elevate), "elevated garuda-update");
+        assert_eq!(repo_update_command(&arch(), elevate), "elevated pacman -Syu");
+    }
+
+
+
+    #[test]
     fn explicit_action_wins_over_distro() {
+        assert_eq!(UpdateAction::Pamac.resolve(&manjaro(), true).effective, UpdateAction::Pamac);
         assert_eq!(UpdateAction::Pamac.resolve(&garuda(), false).effective, UpdateAction::Pamac);
         assert_eq!(UpdateAction::PacmanTerminal.resolve(&arch(), true).effective, UpdateAction::PacmanTerminal);
         assert_eq!(UpdateAction::AurHelper.resolve(&garuda(), false).effective, UpdateAction::AurHelper);
