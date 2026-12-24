@@ -33,10 +33,13 @@ MATE and bars such as Waybar on Hyprland/Sway.
 ## Screenshots
 
 <p align="center">
+  <img src="assets/screenshot-tray-menu.png" width="340" alt="Tray menu on KDE Plasma (Garuda)">
   <img src="assets/screenshot-settings.png" width="430" alt="Settings window">
   <img src="assets/screenshot-about.png" width="360" alt="About window">
 </p>
 
+- **Tray menu:** update count, package list, "Update now", "Check now",
+  "Settings…", "About" and "Quit" (shown on KDE Plasma/Garuda).
 - **Settings:** configure check interval, notifications, menu/package options,
   ignored packages, AUR checks and autostart. "Save" applies immediately.
 - **About:** quick app info with the version and the project link.
