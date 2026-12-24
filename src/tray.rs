@@ -250,12 +250,63 @@ mod tests {
     }
 
     #[test]
-    fn garuda_toolbox_menu_item_is_only_present_on_garuda() {
+    fn tray_menu_renders_garuda_toolbox_only_on_garuda() {
         let garuda = crate::distro::parse_os_release("ID=garuda\nID_LIKE=arch\n");
         let arch_derivative =
             crate::distro::parse_os_release("ID=endeavouros\nID_LIKE=arch\n");
+        let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut tray = Tray {
+            updates: Vec::new(),
+            last_check: None,
+            checking: false,
+            checking_phase: 0,
+            config: Config::default(),
+            distro_kind: garuda.kind(),
+            cmd_tx,
+        };
 
-        assert!(garuda_toolbox_item_visible(garuda.kind()));
-        assert!(!garuda_toolbox_item_visible(arch_derivative.kind()));
+        let garuda_menu = <Tray as ksni::Tray>::menu(&tray);
+        assert!(garuda_menu.iter().any(|item| matches!(
+            item,
+            ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox"
+        )));
+
+        tray.distro_kind = arch_derivative.kind();
+        let other_menu = <Tray as ksni::Tray>::menu(&tray);
+        assert!(!other_menu.iter().any(|item| matches!(
+            item,
+            ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox"
+        )));
+    }
+
+    #[test]
+    fn garuda_toolbox_menu_item_dispatches_open_command() {
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut tray = Tray {
+            updates: Vec::new(),
+            last_check: None,
+            checking: false,
+            checking_phase: 0,
+            config: Config::default(),
+            distro_kind: DistroKind::Garuda,
+            cmd_tx,
+        };
+        let menu = <Tray as ksni::Tray>::menu(&tray);
+        let item = menu
+            .iter()
+            .find_map(|item| match item {
+                ksni::MenuItem::Standard(item) if item.label == "Open Garuda Toolbox" => {
+                    Some(item)
+                }
+                _ => None,
+            })
+            .expect("Garuda tray menu should include Toolbox");
+
+        (item.activate)(&mut tray);
+
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(Command::OpenGarudaToolbox)
+        ));
     }
 }
